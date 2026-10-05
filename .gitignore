@@ -1,0 +1,32 @@
+# Python environments and generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+
+# Datasets, downloaded backbones, checkpoints and experiment outputs
+data/
+datasets/
+models/
+checkpoints/
+runs/
+*.pt
+*.pth
+*.safetensors
+*.xlsx
+*.xls
+*.pdf

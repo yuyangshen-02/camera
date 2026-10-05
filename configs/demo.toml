@@ -1,0 +1,31 @@
+[model]
+hidden_size = 64
+graph_width = 32
+relation_rank = 8
+num_classes = 2
+graph_depth = 1
+insert_layers = [14]
+backbone_path = ""
+torch_dtype = "bfloat16"
+
+[data]
+synthetic = true
+num_companies = 80
+financial_fields = 12
+seed = 41
+split_seed = 23
+cutoff = "2024-12-31T23:59:59+08:00"
+input_start = "2022-01-01T00:00:00+08:00"
+input_end = "2024-12-31T23:59:59+08:00"
+
+[training]
+seed = 17
+epochs = 12
+learning_rate = 0.001
+weight_decay = 0.01
+batch_size = 32
+patience = 4
+alignment_weight = 0.1
+alignment_temperature = 0.07
+positive_class = 1
+run_dir = "../runs/demo"
