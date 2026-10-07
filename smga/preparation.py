@@ -454,7 +454,14 @@ def build(root: Path, max_images: int = 2, max_text_chars: int = 1000, include_w
                     raise ValueError("historical finance replacement must match fixed finite field schema")
                 record["financial_values"] = [float(v) if v is not None else None for v in replacement]
                 record["financial_mask"] = [v is not None for v in replacement]
-    labels = risk_labels(root / "data/labels", registry, stats)
+    score_source = root / "data/labels/zchina_scores_2025.csv"
+    if score_source.is_file():
+        # The old ST/default classification contract is inactive for ZChina.
+        labels = {ident: {"company_id": ident, "label": -1,
+                         "status": "classification_inactive_continuous_target"}
+                  for ident in registry.companies}
+    else:
+        labels = risk_labels(root / "data/labels", registry, stats)
     companies = []
     for ident, row in sorted(registry.companies.items()):
         companies.append({**row, "label": labels[ident]["label"]})
@@ -513,6 +520,12 @@ def build(root: Path, max_images: int = 2, max_text_chars: int = 1000, include_w
     (root / "reports").mkdir(exist_ok=True)
     (root / "reports/preparation.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     print(json.dumps({"companies": len(companies), "counts": dict(stats)}, ensure_ascii=False, indent=2), flush=True)
+    if score_source.is_file():
+        from .targets import import_scores
+        imported = import_scores(root, score_source)
+        summary.update(target_task="regression", label_rule="continuous 2025 ZChina score", regression_targets=imported)
+        summary["issues"] = [x for x in summary["issues"] if not x.startswith("No-risk labels")]
+        (root / "reports/preparation.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 
 

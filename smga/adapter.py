@@ -39,14 +39,17 @@ class SMGAConfig:
     preserve_relation_direction: bool = True
     use_graph_relations: bool = True
     use_evidence_time: bool = True
+    prediction_task: str = "classification"
 
     def __post_init__(self) -> None:
         if self.financial_fields < 1 or self.hidden_size < 1 or self.graph_width < 1:
             raise ValueError("feature widths must be positive")
         if not 0 < self.relation_rank <= self.graph_width:
             raise ValueError("relation_rank must be in [1, graph_width]")
-        if self.num_classes < 2 or self.num_relations != 5:
-            raise ValueError("SMGA expects at least 2 classes and exactly 5 relation channels")
+        if self.prediction_task not in ("classification", "regression"):
+            raise ValueError("prediction_task must be classification or regression")
+        if self.num_relations != 5 or (self.prediction_task == "classification" and self.num_classes < 2) or (self.prediction_task == "regression" and self.num_classes != 1):
+            raise ValueError("SMGA needs 5 relation channels, >=2 classification outputs or one regression output")
         if self.graph_depth < 1 or self.num_insertions < 1:
             raise ValueError("graph_depth and num_insertions must be positive")
         if self.alignment_temperature <= 0:

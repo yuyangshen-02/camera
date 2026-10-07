@@ -97,10 +97,12 @@ Each run writes its best checkpoint, `metrics.json` and `predictions.csv`. Metri
 three relationship XLSX schemas, Wikipedia year manifests and Commons crawler
 exports. It preserves source records and writes normalized records plus two model
 datasets: historically verified `dataset_strict.json` and an explicitly
-non-training `dataset_interface.json` for file-format probes. The provisional
-2025 outcome is new ST/*ST or default; unresolved outcomes remain `-1`. The final
-risk definition and historical source verification are pending, so formal
-training remains paused. Wikipedia is excluded from the main experiment by default.
+`dataset_interface.json` for candidate-data probes and isolated pilots. The active
+2025 target is continuous ZChina, imported from `data/labels/zchina_scores_2025.csv`
+with every score recomputed from its financial ingredients. Negative scores are
+valid; missing scores stay unknown. Regression uses one output, training-only
+target standardization, MSE plus alignment, and original-unit MAE/RMSE/R².
+Wikipedia is excluded from the main historical experiment by default.
 
 `smga.processor.EvidenceProcessor` is the concrete label-free Qwen batch callback.
 It opens retained image files, expands visual tokens, computes exact per-item spans,
@@ -109,13 +111,16 @@ evidence boundary markers use existing vocabulary tokens, so byte-pair tokenizat
 cannot silently shift the saved spans. Processor truncation is disabled; budget
 violations fail with actual sequence/neighborhood sizes.
 
-`python -m smga.server validate|smoke|train --root WORKSPACE` uses the workspace
+`python -m smga.server validate|smoke|pilot|train --root WORKSPACE` uses the workspace
 configuration and frozen Qwen2-VL-7B. `smoke` checks actual inputs and backward
-connectivity without inventing risk labels. `train` checks historical eligibility,
+connectivity. `pilot` executes one epoch on six real scored companies plus exact
+neighbors, saves and reloads the adapter, and compares restored predictions. Its
+current Wikipedia text and unreviewed inputs are isolated from formal datasets.
+`train` checks historical eligibility,
 roster dates, complete labels and required source types first. The added
 `SMGAConfig.use_evidence_time=False` disables both the evidence-age encoder and age
 in evidence attention while retaining metadata dates for eligibility and provenance.
 
-Workspace layout, commands and the news/event/coverage/review JSONL contracts are
+Workspace layout, commands and the continuous-score and news/review contracts are
 documented in [deployment/README.md](deployment/README.md), with ordinary and
 dense-neighborhood configurations and workspace scripts in the same directory.

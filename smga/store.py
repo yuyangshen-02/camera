@@ -185,23 +185,29 @@ def load_graph_json(
     relation_sources = [sorted(sources) for (_edge, (_score, sources)) in sorted_edges]
 
     labels = torch.tensor([int(c.get("label", -1)) for c in companies], dtype=torch.long)
+    task = data_cfg.get("target_task", "classification")
+    targets = [float(c["target_value"]) if c.get("target_value") is not None else None for c in companies] if task == "regression" else None
     if all("split" not in c for c in companies):
         seed = int(data_cfg.get("split_seed", 17) if split_seed is None else split_seed)
-        rng = random.Random(seed)
-        splits = ["unlabeled"] * len(companies)
-        for label in sorted(set(int(value) for value in labels.tolist() if int(value) >= 0)):
-            rows = [i for i, value in enumerate(labels.tolist()) if int(value) == label]
-            if len(rows) < 3:
-                raise ValueError(f"class {label} needs at least 3 labeled companies for stratified 60/20/20 split")
-            rng.shuffle(rows)
-            n_train = min(max(1, round(0.6 * len(rows))), len(rows) - 2)
-            n_val = min(max(1, round(0.2 * len(rows))), len(rows) - n_train - 1)
-            for i in rows[:n_train]:
-                splits[i] = "train"
-            for i in rows[n_train : n_train + n_val]:
-                splits[i] = "val"
-            for i in rows[n_train + n_val :]:
-                splits[i] = "test"
+        if task == "regression":
+            from .targets import regression_splits
+            splits = regression_splits(company_ids, targets, seed)
+        else:
+            rng = random.Random(seed)
+            splits = ["unlabeled"] * len(companies)
+            for label in sorted(set(int(value) for value in labels.tolist() if int(value) >= 0)):
+                rows = [i for i, value in enumerate(labels.tolist()) if int(value) == label]
+                if len(rows) < 3:
+                    raise ValueError(f"class {label} needs at least 3 labeled companies for stratified 60/20/20 split")
+                rng.shuffle(rows)
+                n_train = min(max(1, round(0.6 * len(rows))), len(rows) - 2)
+                n_val = min(max(1, round(0.2 * len(rows))), len(rows) - n_train - 1)
+                for i in rows[:n_train]:
+                    splits[i] = "train"
+                for i in rows[n_train:n_train + n_val]:
+                    splits[i] = "val"
+                for i in rows[n_train + n_val:]:
+                    splits[i] = "test"
     elif any("split" not in c for c in companies):
         raise ValueError("either provide split for every company or omit all splits for automatic stratification")
     else:
@@ -241,6 +247,8 @@ def load_graph_json(
         relation_source_ids=relation_sources,
         evidence_content=contents,
         pair_justifications=pair_justifications,
+        target_task=task,
+        target_values=torch.tensor([v if v is not None else float("nan") for v in targets], dtype=torch.float64) if targets is not None else None,
     )
     batch.validate(num_classes=num_classes)
     return batch

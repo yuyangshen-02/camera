@@ -123,6 +123,9 @@ def train_qwen(
     `batch_provider` receives each graph sub-batch and returns the matching
     Qwen AutoProcessor tensors, including one sequence per company in order.
     """
+    if graph.target_task == "regression":
+        from .regression import train_qwen_regression
+        return train_qwen_regression(model, graph, batch_provider, training, output_dir, device, model_metadata)
     epochs = int(training.get("epochs", 50))
     batch_size = int(training.get("batch_size", 1))
     accumulation_steps = int(training.get("gradient_accumulation_steps", 1))
@@ -298,6 +301,7 @@ def load_qwen_adapter_checkpoint(model: nn.Module, path: str | Path, device: tor
     if unexpected:
         raise ValueError(f"unexpected trainable parameters in checkpoint: {unexpected}")
     model.financial_normalizer = checkpoint.get("financial_normalizer")
+    model.target_normalizer = checkpoint.get("target_normalizer")
     model.model_metadata = checkpoint.get("model_metadata", {})
     model.training_config = checkpoint.get("training_config", {})
     return model
@@ -346,7 +350,7 @@ def run_qwen_comparison_suite(
             )
         ),
         "qwen_lora": lambda: bind_markers(
-            QwenLoRAClassifier(backbone_factory(), config.num_classes, rank=lora_rank, alpha=2.0 * lora_rank)
+            QwenLoRAClassifier(backbone_factory(), config.num_classes, rank=lora_rank, alpha=2.0 * lora_rank, prediction_task=config.prediction_task)
         ),
         "output_graph": lambda: bind_markers(
             QwenOutputGraph(backbone_factory(), SMGAAdapter(replace(config, num_insertions=1)))

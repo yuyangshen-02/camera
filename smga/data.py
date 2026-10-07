@@ -57,6 +57,15 @@ class GraphBatch:
     relation_source_ids: list[list[str]] | None = None  # [E], original source records (inverse edges retain the same ID)
     evidence_content: list[dict[str, Any] | None] | None = None  # raw text or local image locator for processor callbacks
     pair_justifications: list[str | None] | None = None
+    target_task: str = "classification"
+    target_values: torch.Tensor | None = None  # [N], continuous scores; NaN means unavailable
+
+    def known_target_mask(self) -> torch.Tensor:
+        if self.target_task == "regression":
+            if self.target_values is None:
+                return torch.zeros_like(self.train_mask)
+            return torch.isfinite(self.target_values)
+        return self.labels >= 0
 
     @property
     def num_companies(self) -> int:
@@ -79,6 +88,13 @@ class GraphBatch:
 
     def validate(self, num_classes: int | None = None) -> None:
         n, a, e, p = self.num_companies, self.num_items, self.edge_index.shape[0], self.pairs.shape[0]
+        if self.target_task not in ("classification", "regression"):
+            raise ValueError("target_task must be classification or regression")
+        if self.target_task == "regression":
+            if self.target_values is None or self.target_values.shape != (n,) or not self.target_values.is_floating_point():
+                raise ValueError("regression needs one floating target_value per company; unknown values are NaN")
+            if torch.isinf(self.target_values).any():
+                raise ValueError("regression target values cannot be infinite")
         if n == 0:
             raise ValueError("a graph batch must contain at least one company")
         if len(set(self.company_ids)) != n:
@@ -160,7 +176,7 @@ class GraphBatch:
             raise ValueError("train, validation, and test masks must be disjoint")
         if self.labels.numel() and (self.labels < -1).any():
             raise ValueError("unknown labels must be -1")
-        if num_classes is not None and self.labels.numel():
+        if self.target_task == "classification" and num_classes is not None and self.labels.numel():
             known = self.labels >= 0
             if known.any() and self.labels[known].max() >= num_classes:
                 raise ValueError("labels exceed num_classes")
@@ -424,6 +440,8 @@ def incoming_k_hop_subgraph(
         relation_source_ids=[batch.relation_source_ids[int(i)] for i in old_edges.tolist()] if batch.relation_source_ids is not None else None,
         evidence_content=[batch.evidence_content[int(i)] for i in item_rows.tolist()] if batch.evidence_content is not None else None,
         pair_justifications=[batch.pair_justifications[int(i)] for i in old_pairs.tolist()] if batch.pair_justifications is not None else None,
+        target_task=batch.target_task,
+        target_values=batch.target_values[node_rows] if batch.target_values is not None else None,
     )
     sub.validate()
     return sub, target_mask

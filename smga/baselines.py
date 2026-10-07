@@ -35,7 +35,7 @@ class LowRankLinear(nn.Module):
 class QwenLoRAClassifier(nn.Module):
     """Qwen-only LoRA baseline (q/v projections plus a decision-token head)."""
 
-    def __init__(self, backbone: nn.Module, num_classes: int, rank: int = 8, alpha: float = 16.0) -> None:
+    def __init__(self, backbone: nn.Module, num_classes: int, rank: int = 8, alpha: float = 16.0, prediction_task: str = "classification") -> None:
         super().__init__()
         if rank < 1:
             raise ValueError("LoRA rank must be positive")
@@ -53,6 +53,7 @@ class QwenLoRAClassifier(nn.Module):
             layer.self_attn.v_proj = LowRankLinear(layer.self_attn.v_proj, rank, alpha)
         self.classifier = nn.Linear(decoder_width, num_classes, device=next(backbone.parameters()).device)
         self.num_classes = num_classes
+        self.prediction_task = prediction_task
         self.graph_depth = 0
         self.insert_layers: list[int] = []
         self.adapter = None
@@ -74,7 +75,12 @@ class QwenLoRAClassifier(nn.Module):
         row = torch.arange(graph_batch.num_companies, device=hidden.device)
         decision = hidden[row, graph_batch.decision_positions.to(hidden.device)]
         logits = self.classifier(decision.to(self.classifier.weight.dtype))
-        return {"logits": logits, "probabilities": torch.softmax(logits.float(), dim=-1), "alignment_loss": logits.sum() * 0.0}
+        result = {"logits": logits, "alignment_loss": logits.sum() * 0.0}
+        if self.prediction_task == "regression":
+            result["predictions"] = logits.float().squeeze(-1)
+        else:
+            result["probabilities"] = torch.softmax(logits.float(), dim=-1)
+        return result
 
     def train(self, mode: bool = True) -> "QwenLoRAClassifier":
         super().train(mode)
@@ -138,12 +144,16 @@ class QwenOutputGraph(nn.Module):
         row = torch.arange(graph_batch.num_companies, device=hidden.device)
         decision = hidden[row, graph_batch.decision_positions.to(hidden.device)]
         logits = self.classifier(torch.cat((decision.float(), graph_output.company_states.float()), dim=-1))
-        return {
+        result = {
             "logits": logits,
-            "probabilities": torch.softmax(logits.float(), dim=-1),
             "alignment_loss": logits.sum() * 0.0,
             "graph_outputs": [graph_output],
         }
+        if self.adapter.config.prediction_task == "regression":
+            result["predictions"] = logits.float().squeeze(-1)
+        else:
+            result["probabilities"] = torch.softmax(logits.float(), dim=-1)
+        return result
 
     def train(self, mode: bool = True) -> "QwenOutputGraph":
         super().train(mode)

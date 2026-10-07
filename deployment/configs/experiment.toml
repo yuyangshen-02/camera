@@ -1,4 +1,6 @@
 [model]
+prediction_task = "regression"
+num_classes = 1
 backbone_path = "../models/Qwen2-VL-7B-Instruct"
 hidden_size = 3584
 graph_width = 128
@@ -9,6 +11,8 @@ torch_dtype = "bfloat16"
 use_evidence_time = false
 
 [data]
+target_task = "regression"
+target_name = "zchina_2025"
 synthetic = false
 path = "../data/prepared/dataset_strict.json"
 input_start = "2024-01-01T00:00:00+08:00"

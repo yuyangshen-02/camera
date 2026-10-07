@@ -337,13 +337,17 @@ class QwenSMGA(nn.Module):
         rows = torch.arange(graph_batch.num_companies, device=final_hidden.device)
         decision = final_hidden[rows, graph_batch.decision_positions.to(final_hidden.device)]
         logits = self.classifier(decision.to(self.classifier.weight.dtype))
-        return {
+        result = {
             "logits": logits,
-            "probabilities": torch.softmax(logits.float(), dim=-1),
             "alignment_loss": torch.stack([item.alignment_loss for item in self._active_graph_outputs]).mean(),
             "graph_outputs": self._active_graph_outputs,
             "backbone_identifier": self.backbone_identifier,
         }
+        if self.adapter.config.prediction_task == "regression":
+            result["predictions"] = logits.float().squeeze(-1)
+        else:
+            result["probabilities"] = torch.softmax(logits.float(), dim=-1)
+        return result
 
     def train(self, mode: bool = True) -> "QwenSMGA":
         super().train(mode)

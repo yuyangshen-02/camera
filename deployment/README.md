@@ -2,11 +2,11 @@
 
 部署工作目录示例：`/path/to/corporate-risk-2024-2025`。代码、数据和模型在此工作目录下按下面的结构组织。
 
-当前安排：完成文件整理、接口检查和显存探测后暂停。2025 风险口径仍待最终确定，不启动正式训练；下文 ST/*ST 或违约的规则是暂定接口。
+当前目标使用连续的 2025 ZChina 评分，已经接入 5169 家有分数的公司。先用候选数据运行小规模 pilot，检查训练、验证、测试、模型保存和重新加载；正式历史实验仍单独运行。
 
-本轮检查完成：21 项测试通过，Qwen2-VL-7B 实际前向及反向通过，适配器梯度存在且全部有限。40 家公司、9 张图片的普通配置峰值预留显存 25.0 GiB；440 家公司、38 张图片的高连接度配置峰值预留显存 48.5 GiB，后者使用每图 64 视觉 tokens 并保留全部邻居。单张 A800 80GB 可承载这两组检查配置；正式新闻加入后仍需按最终证据预算复核。
+本轮接口测试：31 项测试通过。此前显存检查中，Qwen2-VL-7B 实际前向及反向通过，适配器梯度存在且全部有限。40 家公司、9 张图片的普通配置峰值预留显存 25.0 GiB；440 家公司、38 张图片的高连接度配置峰值预留显存 48.5 GiB，后者使用每图 64 视觉 tokens 并保留全部邻居。单张 A800 80GB 可承载这两组检查配置；正式新闻加入后仍需按最终证据预算复核。
 
-当前统一公司名册有 5680 家；主接口候选有 22110 条财务证据、726 张补充图片、34212 条关系。独立新闻和已核实风险标签尚未找到，财务历史版本、关系披露日期及图片相关性仍有待核实。因此严格实验输入目前为空，未运行正式风险训练。检查详情保存在 `reports/integration_status.json`、`reports/final_inventory.json` 和 `logs/tests_final.log`。
+当前统一公司名册有 5680 家；主接口候选有 22110 条财务证据、726 张补充图片、34212 条关系。2025 ZChina 已导入并逐行复算。记忆中的文本来源已找到，属于 Wikipedia 百科正文；当前正文未恢复为 2024 版本。财务历史版本、关系披露日期及图片相关性仍留待后续审核，本轮先运行 pilot。检查详情保存在 `reports/zchina_regression_import.json`、`reports/pilot_latest.json` 和 `logs/tests_regression.log`。
 
 `code/smga` 是可编辑的模型和数据接口，`code/commons-crawler` 保存现有爬虫源码副本；`.venv` 是独立运行环境；`models` 保存模型；`data/raw` 归集原始来源；`data/normalized` 保存统一的公司、证据、关系和标签记录；`data/prepared` 对接模型；`reports` 和 `logs` 保存检查结果。已有大型图片目录和 Qwen2.5 权重通过符号链接归集，没有移动或删除原始文件。财务和关系压缩包已解压，中文文件名已恢复。爬虫的私密配置未复制，旧爬虫没有被重新启动。
 
@@ -36,10 +36,12 @@ cd /path/to/corporate-risk-2024-2025
 bash scripts/prepare.sh
 bash scripts/experiment.sh validate --dataset interface
 bash scripts/experiment.sh smoke --dataset interface
+bash scripts/experiment.sh pilot
+# 正式实验使用经过筛查的严格数据
 bash scripts/experiment.sh train
 ```
 
-`validate` 检查真实数据到 processor 的格式与 token 位置；`smoke` 用实际公司及完整 1 跳邻居执行前向、标量梯度探测，报告显存。探测不训练风险标签、不保存训练后的模型，也不报告预测效果。正式 `train` 仅接受历史来源核实后的严格数据以及已核实的训练、验证和测试标签。
+`validate` 检查真实数据到 processor 的格式与 token 位置；`smoke` 用实际公司及完整 1 跳邻居执行前向、标量梯度探测，报告显存。探测不训练风险标签、不保存训练后的模型，也不报告预测效果。`pilot` 可直接使用候选数据：每个既有 split 选 2 家公司，保留完整一跳邻居，运行 1 epoch、1 次优化器更新，并检查冻结主干、有限梯度、参数实际变化和 checkpoint 重载预测一致。pilot 将现有百科正文及爬虫图注/图片加入独立快照，保留实际采集日期，因此仅用于流程检查。它使用每图 64 个视觉 tokens，输出保存在 `runs/pilot-zchina-时间戳/`。正式 `train` 使用严格历史输入。
 
 `configs/experiment.toml` 控制图宽度、插入层、处理预算和训练参数。默认 BF16、关闭显式证据时间特征、目标批量 1、梯度累积 8、1 跳关系图、单次插入第 14 层、图片 64–256 视觉 tokens、每公司 2048 tokens 上限。关系邻居不随机裁剪，超预算会显示具体数量并停止。
 
@@ -62,25 +64,21 @@ bash scripts/experiment.sh train
 
 `dataset_strict.json` 只纳入有历史验证的证据和关系。`dataset_interface.json` 用于实际文件格式测试，允许日期合格但版本/语义未核实的候选财务或图片。候选关系的年末代理时间只存在于 interface 文件，原始规范表仍保留 `available_at=null`。interface 文件写明 `training_allowed=false`，正式训练入口拒绝它。
 
-## 标签接口
+## 连续评分接口
 
-暂定定义为 **2025 年新增 ST/*ST 或发生违约**，等待最终风险口径确认后再运行正式实验；观察不完整的公司是 `-1`，不自动视作负类，也不按当前证券简称含 ST 来反推事件年份。
+将现有评分明细放在 `data/labels/zchina_scores_2025.csv`，然后运行：
 
-把已核实事件追加至 `data/labels/risk_events_2025.jsonl`：
-
-```json
-{"company_id":"000001.SZ","event_type":"new_st","event_date":"2025-05-01","verified":true,"new_designation_verified":true,"source_url":"https://官方公告地址"}
+```bash
+.venv/bin/python -m smga.targets --root "$PWD" --scores data/labels/zchina_scores_2025.csv
 ```
 
-事件类型为 `new_st`、`new_star_st`、`default`。ST 事件必须核实是当年新增，日期使用实际生效日；违约事件必须有直接来源。上面的公司和日期只是格式示例，不是实际标签。
+评分来源共 5263 家公司，其中 5169 家有连续分数、94 家缺计算字段；统一图中另有 417 家不在评分目标名册内。缺分数的公司保留为无监督邻居，不填为零。已有分数按排序分层固定划分为训练 3100、验证 1030、测试 1039 家。
 
-确认完整覆盖的公司记录在 `data/labels/outcome_coverage_2025.jsonl`：
+导入器验证报告期为 2025-12-31，检查公司 ID、重复行，并按原始金额复算公式。净利润使用合并口径 NETPROFIT，平均总资产为 2024/2025 年末总资产均值，留存收益为盈余公积加未分配利润。2025 财务金额只参与目标计算，模型证据仍使用输入数据自己的字段。
 
-```json
-{"company_id":"000001.SZ","st_complete":true,"default_complete":true,"source_urls":["https://覆盖来源地址"]}
-```
+模型配置使用 `prediction_task="regression"`、`num_classes=1`，公司记录使用浮点 `target_value`；负数和 -1 都是合法评分，只有 `null`/NaN 表示未知。训练损失为仅用训练公司统计标准化的 MSE 加图文对齐损失。验证按原始 ZChina 单位的 RMSE 选择 checkpoint；测试报告 MAE、RMSE、R²，并将反标准化预测写入 CSV。checkpoint 同时保存财务和目标归一化统计。
 
-正类由已核实事件形成；负类要求两种事件均完整覆盖且没有正类事件。重新执行 prepare 后，已知标签按公司固定分层为 60/20/20。
+`prepare` 检测到评分 CSV 时会自动再次导入，旧 ST/*ST/违约分类文件不参与这一评分任务。未提供评分 CSV 时保留原分类兼容接口。
 
 ## 补充历史审核与新闻
 
