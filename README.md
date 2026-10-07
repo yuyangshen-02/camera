@@ -90,3 +90,32 @@ results = run_qwen_comparison_suite(
 ## Outputs
 
 Each run writes its best checkpoint, `metrics.json` and `predictions.csv`. Metrics include macro one-vs-rest AUROC/AUPRC, Macro-F1 and positive-class recall, with counts and metrics grouped by modality and incoming relation coverage. Checkpoints retain trainable weights, model settings, normalizer, model seed, split seed and dataset/config provenance. CUDA peak memory, elapsed fit time and test classification latency are recorded where available.
+
+## Real-source preparation for the 2024-only experiment
+
+`python -m smga.preparation --root WORKSPACE` reads the actual Eastmoney finance CSVs,
+three relationship XLSX schemas, Wikipedia year manifests and Commons crawler
+exports. It preserves source records and writes normalized records plus two model
+datasets: historically verified `dataset_strict.json` and an explicitly
+non-training `dataset_interface.json` for file-format probes. The provisional
+2025 outcome is new ST/*ST or default; unresolved outcomes remain `-1`. The final
+risk definition and historical source verification are pending, so formal
+training remains paused. Wikipedia is excluded from the main experiment by default.
+
+`smga.processor.EvidenceProcessor` is the concrete label-free Qwen batch callback.
+It opens retained image files, expands visual tokens, computes exact per-item spans,
+remaps image indices, and records adjacent company/decision positions. Fixed
+evidence boundary markers use existing vocabulary tokens, so byte-pair tokenization
+cannot silently shift the saved spans. Processor truncation is disabled; budget
+violations fail with actual sequence/neighborhood sizes.
+
+`python -m smga.server validate|smoke|train --root WORKSPACE` uses the workspace
+configuration and frozen Qwen2-VL-7B. `smoke` checks actual inputs and backward
+connectivity without inventing risk labels. `train` checks historical eligibility,
+roster dates, complete labels and required source types first. The added
+`SMGAConfig.use_evidence_time=False` disables both the evidence-age encoder and age
+in evidence attention while retaining metadata dates for eligibility and provenance.
+
+Workspace layout, commands and the news/event/coverage/review JSONL contracts are
+documented in [deployment/README.md](deployment/README.md), with ordinary and
+dense-neighborhood configurations and workspace scripts in the same directory.

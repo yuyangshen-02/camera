@@ -11,6 +11,7 @@ dependencies = ["numpy>=1.24", "torch>=2.1", "Pillow>=10", "tomli>=2; python_ver
 
 [project.optional-dependencies]
 qwen = ["transformers==4.57.1", "accelerate>=1.0"]
+data = ["openpyxl>=3.1,<4", "requests>=2.31"]
 dev = ["pytest>=8"]
 
 [project.scripts]

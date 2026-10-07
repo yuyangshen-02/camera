@@ -24,6 +24,9 @@ datasets/
 models/
 checkpoints/
 runs/
+reports/
+logs/
+*.log
 *.pt
 *.pth
 *.safetensors

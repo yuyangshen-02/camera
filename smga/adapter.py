@@ -38,6 +38,7 @@ class SMGAConfig:
     use_low_rank_residual: bool = True
     preserve_relation_direction: bool = True
     use_graph_relations: bool = True
+    use_evidence_time: bool = True
 
     def __post_init__(self) -> None:
         if self.financial_fields < 1 or self.hidden_size < 1 or self.graph_width < 1:
@@ -75,6 +76,7 @@ class EvidenceHierarchy(nn.Module):
         self,
         item_states: torch.Tensor,
         batch: GraphBatch,
+        use_evidence_time: bool = True,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         n, a, r = batch.num_companies, batch.num_items, item_states.shape[-1]
         device = item_states.device
@@ -83,8 +85,11 @@ class EvidenceHierarchy(nn.Module):
         item_modality = batch.item_modality.to(device)
         item_group = item_company * 3 + item_modality
         if a:
+            age = batch.item_age.to(device=device, dtype=item_states.dtype)
+            if not use_evidence_time:
+                age = torch.zeros_like(age)
             metadata = torch.stack(
-                (batch.item_age.to(device=device, dtype=item_states.dtype), torch.log1p(batch.duplicate_count.to(device=device, dtype=item_states.dtype))),
+                (age, torch.log1p(batch.duplicate_count.to(device=device, dtype=item_states.dtype))),
                 dim=-1,
             )
             scores = item_states.new_empty(a)
@@ -251,6 +256,9 @@ class SMGAAdapter(nn.Module):
         self.early_projection = nn.ModuleList([nn.Linear(d, r, bias=False) for _ in range(3)])
         self.fusion_gate = nn.Linear(3 * r + 1, r)
         self.time_encoder = nn.ModuleList([nn.Sequential(nn.Linear(1, r), nn.Tanh(), nn.Linear(r, r)) for _ in range(3)])
+        if not config.use_evidence_time:
+            for parameter in self.time_encoder.parameters():
+                parameter.requires_grad_(False)
         self.item_norm = nn.ModuleList([nn.LayerNorm(r) for _ in range(config.num_insertions)])
         self.hierarchy = EvidenceHierarchy(r)
         self.relation_layers = nn.ModuleList(
@@ -292,6 +300,13 @@ class SMGAAdapter(nn.Module):
         pair_weights = batch.pair_weights.to(shared.device).float()
         pair_set = {tuple(sorted(map(int, pair.tolist()))) for pair in pair_index}
         item_events: dict[int, set[str]] = {}
+        # Event metadata also applies to unpaired evidence. Such an item must
+        # not become a negative merely because it has no positive-pair row.
+        if batch.evidence_content is not None:
+            for item, payload in enumerate(batch.evidence_content):
+                event = (payload or {}).get("event_id")
+                if isinstance(event, str) and event.strip():
+                    item_events.setdefault(item, set()).add(event)
         for event_row, (event_left, event_right) in enumerate(pair_index.tolist()):
             event = batch.pair_event_ids[event_row]
             if event is not None:
@@ -375,7 +390,9 @@ class SMGAAdapter(nn.Module):
         item_states = []
         for modality in range(3):
             rows = batch.item_modality.to(device) == modality
-            state = z[rows] + shared[rows] + kappa[rows] * gate[rows] * counterpart[rows] + self.time_encoder[modality](ages[rows])
+            state = z[rows] + shared[rows] + kappa[rows] * gate[rows] * counterpart[rows]
+            if self.config.use_evidence_time:
+                state = state + self.time_encoder[modality](ages[rows])
             item_states.append((rows, state))
         combined = z.new_zeros(a, self.config.graph_width)
         norm = self.item_norm[insertion_index]
@@ -413,7 +430,9 @@ class SMGAAdapter(nn.Module):
         if layer_hidden.shape[0] != batch.num_companies:
             raise ValueError("decoder batch rows must follow batch.company_ids exactly")
         item_states, alignment_loss = self._read_items(layer_hidden, batch, insertion_index)
-        states, modality_states, evidence_counts, availability = self.hierarchy(item_states, batch)
+        states, modality_states, evidence_counts, availability = self.hierarchy(
+            item_states, batch, use_evidence_time=self.config.use_evidence_time
+        )
         if not self.config.missingness_aware:
             observed = evidence_counts > 0
             divisor = observed.sum(dim=1, keepdim=True).clamp_min(1)

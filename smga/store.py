@@ -103,15 +103,24 @@ def load_graph_json(
         else:
             cutoff = datetime.fromisoformat(window_end.replace("Z", "+00:00"))
             observed_at = datetime.fromisoformat(available.replace("Z", "+00:00"))
-            age = (cutoff - observed_at).total_seconds() / (3 * 365.25 * 86400)
+            beginning = datetime.fromisoformat(window_start.replace("Z", "+00:00"))
+            duration = (cutoff - beginning).total_seconds() + 1.0
+            if duration <= 0:
+                raise ValueError("input_end must follow input_start")
+            age = (cutoff - observed_at).total_seconds() / duration
             age = min(1.0, max(0.0, age))
         ages.append(age)
         duplicates.append(float(item.get("duplicate_count", 0)))
-        early.append(early_vector if early_vector is not None else [0.0] * hidden_size)
+        # Do not allocate thousands of unused hidden-width zero vectors when
+        # every Web representation will be read directly from Qwen.
+        early.append(early_vector)
         early_masks.append(modality != FINANCE and early_vector is not None)
         images.append(int(item.get("image_index", -1)))
         source_ids.append(str(item.get("source_id", item.get("source", ""))) or None)
-        payload_keys = ("text", "content", "image_path", "image_uri", "mime_type")
+        payload_keys = (
+            "text", "content", "image_path", "image_uri", "mime_type", "source_kind",
+            "event_id", "available_at", "source_id", "report_date", "provenance",
+        )
         contents.append({key: item[key] for key in payload_keys if key in item} or None)
         item_index[evidence_id] = row
 
@@ -212,7 +221,7 @@ def load_graph_json(
         pair_weights=torch.tensor(pair_weights, dtype=torch.float32),
         pair_event_ids=pair_events,
         early_features=(
-            torch.tensor(early, dtype=torch.float32).reshape(len(evidence), hidden_size)
+            torch.tensor([v if v is not None else [0.0] * hidden_size for v in early], dtype=torch.float32).reshape(len(evidence), hidden_size)
             if has_any_web_feature
             else None
         ),
