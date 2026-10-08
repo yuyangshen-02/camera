@@ -579,14 +579,15 @@ def write_review_csv(entries: list[dict], results: dict, output: Path) -> None:
                 "original_sha256": item.get("original_sha256")})
 
 
-def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: Path, max_images: int = 2) -> dict:
+def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: Path, max_images: int = 2,
+                    exclude_errors: bool = False) -> dict:
     results = load_results(results_path)
     candidate_ids = {row["evidence_id"] for row in manifest["entries"]}
     missing = candidate_ids - set(results)
     if missing:
         raise ValueError(f"cannot export; {len(missing)} candidate decisions are missing")
     errors = [key for key in candidate_ids if results[key].get("decision") == "error"]
-    if errors:
+    if errors and not exclude_errors:
         raise ValueError(f"cannot export; {len(errors)} image records have screening errors")
     source_items = [row for row in read_rows(root / "data/normalized/evidence_candidates.jsonl")]
     decisions = {key: results[key]["decision"] for key in candidate_ids}
@@ -609,6 +610,8 @@ def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: 
     strict_ids = {row["company_id"] for row in original_strict["companies"]}
     output_dir.mkdir(parents=True, exist_ok=True)
     report = {"candidate_count": len(candidate_ids), "screening_decisions": dict(Counter(decisions.values())),
+              "excluded_error_count": len(errors) if exclude_errors else 0,
+              "excluded_error_evidence_ids": sorted(errors) if exclude_errors else [],
               "selected_main_images": len(selected), "selected_companies": len(counts),
               "max_images_per_company": max_images, "wikipedia_selected_main": 0,
               "historical_verified_changed": False, "outcomes_or_splits_changed": False, "outputs": []}
@@ -665,6 +668,8 @@ def main():
     parser.add_argument("--results", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--max-images", type=int, default=2)
+    parser.add_argument("--exclude-errors", action="store_true",
+                         help="export only successfully screened images and list errors as excluded")
     args = parser.parse_args()
     root = args.root.resolve()
     config = load_config(root, args.config)
@@ -747,7 +752,7 @@ def main():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         report = export_datasets(root, results_path, manifest,
             args.output.resolve() if args.output else root / "data/prepared/image_screened",
-            max_images=args.max_images)
+            max_images=args.max_images, exclude_errors=args.exclude_errors)
         print(json.dumps(report, ensure_ascii=False), flush=True)
 
 

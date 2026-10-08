@@ -224,22 +224,29 @@ class ImageScreenTests(unittest.TestCase):
                  "modality": "vision", "image_path": "/unused", "historical_verified": False, "available_at": "2024-05-01"},
                 {"evidence_id": "img-wiki", "company_id": "c1", "source_kind": "wikipedia_image",
                  "modality": "vision", "image_path": "/unused", "historical_verified": True, "available_at": "2024-05-01"},
+                {"evidence_id": "img-error", "company_id": "c2", "source_kind": "commons_supplement",
+                 "modality": "vision", "image_path": "/unused", "historical_verified": False, "available_at": "2024-06-01"},
             ]
             (root / "data/normalized/evidence_candidates.jsonl").write_text("".join(json.dumps(r)+"\n" for r in candidates))
             digest = "a" * 64
             manifest = {"entries": [{"evidence_id": r["evidence_id"]} for r in candidates]}
             result_path = root / "results.jsonl"
             rows = [{"evidence_id": "img-keep", "decision": "keep", "original_image_sha256": digest},
-                    {"evidence_id": "img-wiki", "decision": "keep", "original_image_sha256": digest}]
+                    {"evidence_id": "img-wiki", "decision": "keep", "original_image_sha256": digest},
+                    {"evidence_id": "img-error", "decision": "error", "error": "provider blocked image"}]
             result_path.write_text("".join(json.dumps(r)+"\n" for r in rows))
             out = root / "out"
-            export_datasets(root, result_path, manifest, out)
+            with self.assertRaisesRegex(ValueError, "1 image records have screening errors"):
+                export_datasets(root, result_path, manifest, out)
+            report = export_datasets(root, result_path, manifest, out, exclude_errors=True)
             interface_out = json.loads((out / "dataset_interface_image_screened.json").read_text())
             strict_out = json.loads((out / "dataset_strict_image_screened.json").read_text())
             self.assertEqual([r["evidence_id"] for r in interface_out["evidence"]], ["finance-1", "img-keep"])
             self.assertFalse(interface_out["evidence"][1]["historical_verified"])
             self.assertEqual(len(strict_out["evidence"]), 1)
             self.assertEqual(interface_out["companies"], companies)
+            self.assertEqual(report["excluded_error_count"], 1)
+            self.assertEqual(report["excluded_error_evidence_ids"], ["img-error"])
 
 
 if __name__ == "__main__":
