@@ -4,7 +4,7 @@
 
 当前目标使用连续的 2025 ZChina 评分，已经接入 5169 家有分数的公司。先用候选数据运行小规模 pilot，检查训练、验证、测试、模型保存和重新加载；正式历史实验仍单独运行。
 
-本轮接口测试：31 项测试通过。此前显存检查中，Qwen2-VL-7B 实际前向及反向通过，适配器梯度存在且全部有限。40 家公司、9 张图片的普通配置峰值预留显存 25.0 GiB；440 家公司、38 张图片的高连接度配置峰值预留显存 48.5 GiB，后者使用每图 64 视觉 tokens 并保留全部邻居。单张 A800 80GB 可承载这两组检查配置；正式新闻加入后仍需按最终证据预算复核。
+本轮接口测试：42 项测试通过。此前显存检查中，Qwen2-VL-7B 实际前向及反向通过，适配器梯度存在且全部有限。40 家公司、9 张图片的普通配置峰值预留显存 25.0 GiB；440 家公司、38 张图片的高连接度配置峰值预留显存 48.5 GiB，后者使用每图 64 视觉 tokens 并保留全部邻居。单张 A800 80GB 可承载这两组检查配置；正式新闻加入后仍需按最终证据预算复核。
 
 当前统一公司名册有 5680 家；主接口候选有 22110 条财务证据、726 张补充图片、34212 条关系。2025 ZChina 已导入并逐行复算。记忆中的文本来源已找到，属于 Wikipedia 百科正文；当前正文未恢复为 2024 版本。财务历史版本、关系披露日期及图片相关性仍留待后续审核，本轮先运行 pilot。检查详情保存在 `reports/zchina_regression_import.json`、`reports/pilot_latest.json` 和 `logs/tests_regression.log`。
 
@@ -53,15 +53,18 @@ bash scripts/experiment.sh train
 
 ```bash
 cd /path/to/corporate-risk-2024-2025
-# 检查授权、模型权限，并请求一张实际候选图片
-bash scripts/image_screen.sh check
-# 明确指定小批量请求数量后运行；默认只处理一张
-bash scripts/image_screen.sh screen --limit 10
+# 第一次运行：冻结清单并筛 100 条（80 Commons、20 Wikipedia）
+bash scripts/image_screen.sh pilot --run-dir reports/image_screen/20261008-v1
+# 查看 pilot_review.html 和 pilot_contact_sheets/，由研究者审核
+# 由研究者检查 pilot 后，自行决定是否启动完整候选清单
+bash scripts/image_screen.sh screen --run-dir reports/image_screen/20261008-v1
+# 全量完成后，导出独立筛后数据集
+bash scripts/image_screen.sh export --run-dir reports/image_screen/20261008-v1
 ```
 
-程序上传图片和白名单来源字段，不发送风险标签、2025 评分、split 或既有相关性判断。它分别输出公司相关性和事件相关性；没有提供具体事件时，事件关系只能为 `not_provided`。可通过 `--input` 传入候选 JSONL，在图片记录的 `screen_event` 中提供 `event_id` 及 `description`、`text` 或 `caption`，并保留 `available_at`、`historical_verified`。
+筛查提示只包含公司名称和图片，不传来源元数据、风险标签、2025 评分、split 或既有相关性判断。没有事件上下文时 `event_relation` 固定为 `not_provided`，不自动生成图文配对。图片先记录原文件 SHA-256 并检查能否解码；同一公司的相同文件哈希只调用一次。
 
-检查结果保存在 `reports/api_image_check.json`；批量结果追加到 `reports/api_image_screen.jsonl`，包含请求及返回模型、输入上下文、图像和提示词哈希、token 用量与原始响应。每次执行都会发起新请求，按指定数量计费。筛查结果不会自动改动候选数据、历史验证标志或正式训练输入，不能替代日期、文件版本和图文来源对应的审核。该入口使用云端推理，不加载本地主模型或使用 GPU。
+筛查结果逐条追加到 `reports/image_screen/<run>/results.jsonl`，保存模型、提示词及图像哈希、token 用量、响应和四类状态。完全匹配模型、提示词、输入图片和参数的已完成结果可以断点复用；错误项可重新尝试，原图发生变化时记录错误并跳过该条请求。默认 4 个并发、每秒最多 2 个新请求，单图最多尝试 3 次；对本次运行按官方单价累计估算，达到 10 元上限后暂停发出新请求。`pilot` 只运行 100 条并生成图片检查页，结束后等待研究者检查；完整清单须由研究者之后手动启动。筛后 JSON 单独写入 `data/prepared/image_screened/`，保留所有公司和目标划分，不更改历史验证，也不纳入 Wikipedia。`strict` 导出只使用原本已验证且筛选通过的图片；API 判断不会把来源历史标记提升为已验证。图片筛选使用云端推理，不加载本地 Qwen 主模型或 GPU。
 
 ## 数据口径
 

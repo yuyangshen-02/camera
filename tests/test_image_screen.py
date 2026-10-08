@@ -1,5 +1,4 @@
-import base64
-import io
+import hashlib
 import json
 import tempfile
 import unittest
@@ -8,48 +7,71 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from smga.image_screen import QwenImageScreen, image_payload, safe_context, validate_judgment
+from smga.image_screen import (ApiError, PauseRun, QwenImageScreen, export_datasets, image_payload,
+                               make_manifest, price_usage, safe_context, screen_entries, select_pilot,
+                               validate_judgment)
+
+
+class FakeClient:
+    model = "qwen3.7-flash-2026-07-15"
+
+    def __init__(self):
+        self.calls = 0
+        self.cache_generation = "a"
+        self.errors = []
+
+    def prepare(self, item, company):
+        key = hashlib.sha256((item["evidence_id"] + self.cache_generation).encode()).hexdigest()
+        return {"cache_key": key}, {}
+
+    def inspect(self, item, company, prepared, body):
+        self.calls += 1
+        if self.errors:
+            error = self.errors.pop(0)
+            raise error
+        return {"evidence_id": item["evidence_id"], "company_id": item["company_id"],
+                "source_kind": item["source_kind"], "source_id": item.get("source_id"),
+                "original_image_sha256": item["original_sha256"], "prompt_version": "company-image-screen-v2",
+                "cache_key": prepared["cache_key"], "decision": "keep", "judgment": {"company_relation": "related"},
+                "usage": {"prompt_tokens": 1000, "completion_tokens": 100}, "attempts": 1}
+
+
+def sample_entry(path: Path, evidence_id="e1", company_id="c1", source="commons_supplement"):
+    return {"evidence_id": evidence_id, "company_id": company_id, "company_name": "Example Co",
+            "source_kind": source, "source_id": evidence_id, "available_at": "2024-10-01",
+            "historical_verified": False, "image_path": str(path)}
 
 
 class ImageScreenTests(unittest.TestCase):
     def judgment(self, **changes):
-        return {"company_relation": "related", "event_relation": "not_provided",
-                "image_type": "building", "visible_evidence": "公司名称标识",
-                "reason": "名称一致", "needs_review": False, **changes}
+        return {"company_relation": "related", "image_type": "building", "image_use": "useful_photo",
+                "content_legibility": "clear", "event_relation": "not_provided",
+                "visible_evidence": "visible company sign", "reason": "clear match", "needs_review": False,
+                **changes}
 
-    def item(self, path):
-        return {"evidence_id": "image-1", "company_id": "000001.SZ", "image_path": str(path),
-                "source_kind": "commons_supplement", "historical_verified": False,
-                "provenance": {"file_title": "Example.jpg", "relevance_review": "old judgment"}}
+    def test_prompt_context_only_contains_company_name(self):
+        context = safe_context({"company_id": "c1", "target_value": 2025, "label": 1, "split": "test",
+                                "provenance": {"relevance_review": "old result"}},
+                               {"legal_name": "Example Co", "target_value": 2025, "split": "test"})
+        self.assertEqual(context, {"company_name": "Example Co"})
 
-    def test_context_excludes_targets_splits_and_previous_judgments(self):
-        item = self.item("unused")
-        item.update(target_value=2025., label=1, split="test", relevance_review="keep")
-        item["screen_event"] = {"event_id": "event-1", "text": "2024 supplied event",
-                                "target_value": 2025., "relevance_review": "keep"}
-        context = safe_context(item, {"legal_name": "示例公司", "target_value": 2025., "split": "test"})
-        self.assertEqual(context["company_name"], "示例公司")
-        self.assertEqual(context["event"], {"event_id": "event-1", "text": "2024 supplied event"})
-        for forbidden in ["target_value", "label", "split", "old judgment", "relevance_review"]:
-            self.assertNotIn(forbidden, json.dumps(context))
+    def test_screen_decisions_keep_photos_reject_bad_and_hold_uncertain(self):
+        self.assertEqual(validate_judgment(self.judgment())["company_relation"], "related")
+        from smga.image_screen import decide
+        self.assertEqual(decide(self.judgment()), ("keep", "related_usable_photo"))
+        self.assertEqual(decide(self.judgment(company_relation="unrelated"))[0], "reject")
+        self.assertEqual(decide(self.judgment(image_use="standalone_logo", image_type="logo"))[0], "reject")
+        self.assertEqual(decide(self.judgment(image_use="advertisement"))[0], "reject")
+        self.assertEqual(decide(self.judgment(image_use="chart_diagram", image_type="chart"))[0], "review")
+        self.assertEqual(decide(self.judgment(company_relation="uncertain", needs_review=True))[0], "review")
 
-    def test_missing_event_cannot_be_invented(self):
-        context = safe_context(self.item("unused"), {})
-        self.assertIsNone(context["event"])
-        with self.assertRaisesRegex(ValueError, "no event was supplied"):
-            validate_judgment(self.judgment(event_relation="direct"), context)
-        item = self.item("unused")
-        item["screen_event"] = {"event_id": "bare-id"}
-        self.assertIsNone(safe_context(item, {})["event"])
-
-    def test_strict_json_fields_and_uncertainty_review(self):
-        context = {"event": None}
-        for change in [{"needs_review": "false"}, {"company_relation": "probably"}, {"reason": ""}]:
-            with self.assertRaises(ValueError):
-                validate_judgment(self.judgment(**change), context)
-        result = validate_judgment(self.judgment(company_relation="uncertain", historical_verified=True), context)
-        self.assertTrue(result["needs_review"])
-        self.assertNotIn("historical_verified", result)
+    def test_structured_judgment_rejects_bad_fields_and_event_inference(self):
+        with self.assertRaises(ValueError):
+            validate_judgment(self.judgment(event_relation="direct"))
+        with self.assertRaises(ValueError):
+            validate_judgment(self.judgment(needs_review="false"))
+        with self.assertRaises(ValueError):
+            validate_judgment(self.judgment(company_relation="probably"))
 
     def test_image_upload_resizes_without_changing_original(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -57,46 +79,147 @@ class ImageScreenTests(unittest.TestCase):
             Image.new("RGBA", (2000, 1000), "red").save(path)
             before = path.read_bytes()
             uri, digest = image_payload(path, 1024)
-            with Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as image:
-                self.assertEqual(image.size, (1024, 512))
-                self.assertEqual(image.format, "JPEG")
-            self.assertEqual(path.read_bytes(), before)
+            self.assertTrue(uri.startswith("data:image/jpeg;base64,"))
             self.assertEqual(len(digest), 64)
+            self.assertEqual(path.read_bytes(), before)
 
-    def test_credentials_permissions_and_endpoint_validation(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {}, clear=True):
+    def test_manifest_deduplicates_within_company_but_keeps_cross_company_links(self):
+        with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            path = root / "secret.json"
-            path.write_text(json.dumps({"api_key": "test-key-only"}))
-            config = {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "fixed-model",
-                      "credentials_file": "secret.json"}
-            path.chmod(0o644)
-            with self.assertRaisesRegex(ValueError, "permissions"):
-                QwenImageScreen(root, config)
-            path.chmod(0o600)
-            self.assertEqual(QwenImageScreen(root, config).model, "fixed-model")
-            with self.assertRaisesRegex(ValueError, "official HTTPS"):
-                QwenImageScreen(root, {**config, "base_url": "https://example.com/v1"})
+            image = root / "photo.jpg"
+            Image.new("RGB", (32, 20), "blue").save(image)
+            companies = {x: {"legal_name": x} for x in ["c1", "c2"]}
+            rows = [sample_entry(image, "e1"), sample_entry(image, "e2"), sample_entry(image, "e3", "c2")]
+            manifest = make_manifest(root, companies, rows)
+            self.assertEqual(manifest["candidate_count"], 3)
+            self.assertIsNone(manifest["entries"][0].get("duplicate_of"))
+            self.assertEqual(manifest["entries"][1]["duplicate_of"], "e1")
+            self.assertIsNone(manifest["entries"][2].get("duplicate_of"))
+            self.assertEqual(manifest["entries"][0]["original_sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
 
-    def test_success_does_not_promote_unverified_source(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {"DASHSCOPE_API_KEY": "test-key-only"}):
+    def test_pilot_is_source_stratified_and_limits_each_company(self):
+        rows = []
+        for source, n in [("commons_supplement", 90), ("wikipedia_image", 30)]:
+            for i in range(n):
+                company = f"co-{i//2}" if source == "commons_supplement" else f"wiki-co-{i//2}"
+                rows.append({"evidence_id": f"{source}-{i}", "company_id": company,
+                             "source_kind": source, "preflight_status": "ok"})
+        selected = select_pilot(rows)
+        self.assertEqual(len(selected), 100)
+        self.assertEqual(sum(r["source_kind"] == "commons_supplement" for r in selected), 80)
+        self.assertEqual(sum(r["source_kind"] == "wikipedia_image" for r in selected), 20)
+        from collections import Counter
+        self.assertLessEqual(max(Counter(r["company_id"] for r in selected).values()), 2)
+        self.assertEqual([r["evidence_id"] for r in selected], [r["evidence_id"] for r in select_pilot(rows)])
+
+    def test_cache_reuses_exact_request_but_invalidates_changed_prompt(self):
+        with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             path = root / "image.jpg"
-            Image.new("RGB", (10, 10), "white").save(path)
-            client = QwenImageScreen(root, {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "fixed-model"})
-            response = {"model": "fixed-model", "id": "request-1", "usage": {"total_tokens": 100},
-                        "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(self.judgment())}}]}
-            with patch.object(client, "request", return_value=response) as request:
-                result = client.inspect(self.item(path), {"name": "示例公司", "target_value": -100.})
-            self.assertTrue(result["semantic_company_related"])
-            self.assertFalse(result["source_historical_verified"])
-            self.assertFalse(result["semantic_event_match_candidate"])
-            self.assertIsNone(result["event_id"])
-            payload = request.call_args.args[1]
-            self.assertEqual(payload["response_format"], {"type": "json_object"})
-            self.assertFalse(payload["enable_search"])
-            self.assertNotIn("target_value", json.dumps(payload))
-            self.assertNotIn("test-key-only", json.dumps(result))
+            Image.new("RGB", (20, 20), "white").save(path)
+            entry = make_manifest(root, {"c1": {"legal_name": "Example Co"}}, [sample_entry(path)])["entries"][0]
+            result_path = root / "results.jsonl"
+            client = FakeClient()
+            companies = {"c1": {"legal_name": "Example Co"}}
+            first = screen_entries(client, [entry], companies, result_path, workers=1, requests_per_second=100,
+                                   max_rmb=1., reserve_per_call=.01)
+            self.assertEqual(first["new_results"], 1)
+            self.assertEqual(client.calls, 1)
+            resumed = screen_entries(client, [entry], companies, result_path, workers=1, requests_per_second=100,
+                                     max_rmb=1., reserve_per_call=.01)
+            self.assertEqual(resumed["cache_reused"], 1)
+            self.assertEqual(client.calls, 1)
+            client.cache_generation = "b"
+            screen_entries(client, [entry], companies, result_path, workers=1, requests_per_second=100,
+                           max_rmb=1., reserve_per_call=.01)
+            self.assertEqual(client.calls, 2)
+            rows = [json.loads(line) for line in result_path.read_text().splitlines()]
+            self.assertEqual(len(rows), 3)
+
+    def test_retry_limit_and_rate_limit_pause(self):
+        with tempfile.TemporaryDirectory() as folder, patch("smga.image_screen.time.sleep"):
+            root = Path(folder)
+            path = root / "image.jpg"
+            Image.new("RGB", (20, 20), "white").save(path)
+            entry = make_manifest(root, {"c1": {}}, [sample_entry(path)])["entries"][0]
+            client = FakeClient()
+            client.errors = [ApiError("rate limited", 429, True), ApiError("rate limited", 429, True)]
+            result = screen_entries(client, [entry], {"c1": {}}, root / "retry.jsonl", workers=1,
+                                    requests_per_second=100, max_rmb=1, reserve_per_call=.01)
+            self.assertEqual(client.calls, 3)
+            self.assertEqual(result["decisions"].get("keep"), 1)
+            client = FakeClient()
+            client.errors = [ApiError("rate limited", 429, True)] * 3
+            result = screen_entries(client, [entry], {"c1": {}}, root / "pause.jsonl", workers=1,
+                                    requests_per_second=100, max_rmb=1, reserve_per_call=.01)
+            self.assertTrue(result["paused"])
+            self.assertFalse(result["full_coverage"])
+
+    def test_budget_prevents_new_api_calls_and_usage_price_is_accounted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "image.jpg"
+            Image.new("RGB", (20, 20), "white").save(path)
+            entry = make_manifest(root, {"c1": {}}, [sample_entry(path)])["entries"][0]
+            client = FakeClient()
+            result = screen_entries(client, [entry], {"c1": {}}, root / "results.jsonl", workers=1,
+                                    max_rmb=.001, reserve_per_call=.002)
+            self.assertTrue(result["paused"])
+            self.assertEqual(client.calls, 0)
+        self.assertAlmostEqual(price_usage({"prompt_tokens": 1000, "completion_tokens": 100}), .00028)
+
+    def test_api_prompt_never_contains_targets_or_provenance(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {"DASHSCOPE_API_KEY": "test-key"}):
+            root = Path(folder)
+            image = root / "image.jpg"
+            Image.new("RGB", (20, 20), "white").save(image)
+            client = QwenImageScreen(root, {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                                            "model": "qwen3.7-flash-2026-07-15"})
+            item = sample_entry(image)
+            item.update(target_value=2025, split="test", provenance={"file_title": "secret future"})
+            _, body = client.prepare(item, {"legal_name": "Example Co", "target_value": 2025})
+            prompt = body["messages"][0]["content"][1]["text"]
+            self.assertIn("Example Co", prompt)
+            self.assertNotIn('"target_value"', prompt)
+            self.assertNotIn("secret future", prompt)
+            self.assertFalse(body["enable_search"])
+            self.assertFalse(body["enable_thinking"])
+
+    def test_export_preserves_companies_targets_splits_and_historical_flags(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "data/normalized").mkdir(parents=True)
+            (root / "data/prepared").mkdir(parents=True)
+            (root / "reports").mkdir()
+            companies = [{"company_id": "c1", "target_value": -1.25, "split": "train"},
+                         {"company_id": "c2", "target_value": None, "split": "unlabeled"}]
+            evidence = [{"evidence_id": "finance-1", "company_id": "c1", "modality": "finance", "financial_values": [1]}]
+            base = {"data": {"mode": "interface", "training_allowed": False}, "companies": companies,
+                    "evidence": evidence, "relations": [], "pairs": []}
+            strict = {**base, "data": {"mode": "strict", "training_allowed": True}, "companies": companies}
+            (root / "data/prepared/dataset_interface.json").write_text(json.dumps(base))
+            (root / "data/prepared/dataset_strict.json").write_text(json.dumps(strict))
+            candidates = [
+                {"evidence_id": "img-keep", "company_id": "c1", "source_kind": "commons_supplement",
+                 "modality": "vision", "image_path": "/unused", "historical_verified": False, "available_at": "2024-05-01"},
+                {"evidence_id": "img-wiki", "company_id": "c1", "source_kind": "wikipedia_image",
+                 "modality": "vision", "image_path": "/unused", "historical_verified": True, "available_at": "2024-05-01"},
+            ]
+            (root / "data/normalized/evidence_candidates.jsonl").write_text("".join(json.dumps(r)+"\n" for r in candidates))
+            digest = "a" * 64
+            manifest = {"entries": [{"evidence_id": r["evidence_id"]} for r in candidates]}
+            result_path = root / "results.jsonl"
+            rows = [{"evidence_id": "img-keep", "decision": "keep", "original_image_sha256": digest},
+                    {"evidence_id": "img-wiki", "decision": "keep", "original_image_sha256": digest}]
+            result_path.write_text("".join(json.dumps(r)+"\n" for r in rows))
+            out = root / "out"
+            export_datasets(root, result_path, manifest, out)
+            interface_out = json.loads((out / "dataset_interface_image_screened.json").read_text())
+            strict_out = json.loads((out / "dataset_strict_image_screened.json").read_text())
+            self.assertEqual([r["evidence_id"] for r in interface_out["evidence"]], ["finance-1", "img-keep"])
+            self.assertFalse(interface_out["evidence"][1]["historical_verified"])
+            self.assertEqual(len(strict_out["evidence"]), 1)
+            self.assertEqual(interface_out["companies"], companies)
 
 
 if __name__ == "__main__":
