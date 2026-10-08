@@ -579,7 +579,7 @@ def write_review_csv(entries: list[dict], results: dict, output: Path) -> None:
                 "original_sha256": item.get("original_sha256")})
 
 
-def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: Path, max_images: int = 2,
+def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: Path, max_images: int | None = None,
                     exclude_errors: bool = False) -> dict:
     results = load_results(results_path)
     candidate_ids = {row["evidence_id"] for row in manifest["entries"]}
@@ -599,7 +599,7 @@ def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: 
     for item in retained:
         ident = item["company_id"]
         key = (ident, results[item["evidence_id"]].get("original_image_sha256"))
-        if key in seen_hash or counts[ident] >= max_images:
+        if key in seen_hash or (max_images is not None and counts[ident] >= max_images):
             continue
         seen_hash.add(key)
         counts[ident] += 1
@@ -613,7 +613,8 @@ def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: 
               "excluded_error_count": len(errors) if exclude_errors else 0,
               "excluded_error_evidence_ids": sorted(errors) if exclude_errors else [],
               "selected_main_images": len(selected), "selected_companies": len(counts),
-              "max_images_per_company": max_images, "wikipedia_selected_main": 0,
+              "per_company_image_cap": max_images,
+              "max_images_per_company": max(counts.values(), default=0), "wikipedia_selected_main": 0,
               "historical_verified_changed": False, "outcomes_or_splits_changed": False, "outputs": []}
     for name, original, strict in [("dataset_interface_image_screened.json", original_interface, False),
                                     ("dataset_strict_image_screened.json", original_strict, True)]:
@@ -624,13 +625,13 @@ def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: 
                       and item["company_id"] in strict_ids]
         else:
             images = selected
+        images = [dict(item) for item in images]
         for item in images:
-            copy = dict(item)
-            copy["historical_verified"] = item.get("historical_verified") is True
-            evidence.append(copy)
+            item["historical_verified"] = item.get("historical_verified") is True
         images.sort(key=lambda row: (row["company_id"], row["evidence_id"]))
         for index, item in enumerate(images):
             item["image_index"] = index
+        evidence.extend(images)
         data["evidence"] = evidence
         kept_ids = {row["evidence_id"] for row in evidence}
         data["pairs"] = [pair for pair in data.get("pairs", [])
@@ -667,7 +668,8 @@ def main():
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--results", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--max-images", type=int, default=2)
+    parser.add_argument("--max-images", type=int,
+                         help="optional per-company image limit; default keeps all screened nonduplicate images")
     parser.add_argument("--exclude-errors", action="store_true",
                          help="export only successfully screened images and list errors as excluded")
     args = parser.parse_args()

@@ -410,7 +410,20 @@ def risk_labels(root: Path, registry: Registry, stats: Counter) -> dict[str, dic
     return labels
 
 
-def build(root: Path, max_images: int = 2, max_text_chars: int = 1000, include_wikipedia: bool = False) -> dict:
+def select_model_evidence(evidence: list[dict], max_images: int | None = None) -> list[dict]:
+    """Keep all evidence by default; optionally cap vision records per company."""
+    counts: Counter = Counter()
+    retained = []
+    for row in sorted(evidence, key=lambda r: (r["company_id"], r["modality"], r["available_at"], r["evidence_id"]), reverse=True):
+        key = (row["company_id"], row["modality"])
+        if row["modality"] == "vision" and max_images is not None and counts[key] >= max_images:
+            continue
+        counts[key] += 1
+        retained.append(dict(row))
+    return retained
+
+
+def build(root: Path, max_images: int | None = None, max_text_chars: int = 1000, include_wikipedia: bool = False) -> dict:
     raw, out = root / "data/raw", root / "data/normalized"
     stats: Counter = Counter()
     registry = Registry(raw / "finance", raw / "companies/a_share_companies.jsonl")
@@ -477,14 +490,7 @@ def build(root: Path, max_images: int = 2, max_text_chars: int = 1000, include_w
         admitted = [r for r in evidence if (include_wikipedia or not r.get("source_kind", "").startswith("wikipedia_"))
                     and (mode == "interface" or r.get("historical_verified") is True)]
         admitted_edges = [r for r in relations if mode == "interface" or r.get("historical_verified") is True]
-        counts: Counter = Counter()
-        retained = []
-        for row in sorted(admitted, key=lambda r: (r["company_id"], r["modality"], r["available_at"], r["evidence_id"]), reverse=True):
-            key = (row["company_id"], row["modality"])
-            if row["modality"] == "vision" and counts[key] >= max_images:
-                continue
-            counts[key] += 1
-            retained.append(dict(row))
+        retained = select_model_evidence(admitted, max_images=max_images)
         seen_ids = {r["evidence_id"] for r in retained}
         image_index = 0
         for row in retained:
@@ -532,7 +538,8 @@ def build(root: Path, max_images: int = 2, max_text_chars: int = 1000, include_w
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--max-images", type=int, default=2)
+    parser.add_argument("--max-images", type=int,
+                        help="optional per-company vision limit; default keeps every eligible image")
     parser.add_argument("--include-wikipedia", action="store_true", help="optional auxiliary source; not counted as news")
     args = parser.parse_args()
     build(args.root.resolve(), max_images=args.max_images, include_wikipedia=args.include_wikipedia)

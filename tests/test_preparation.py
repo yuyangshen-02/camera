@@ -9,11 +9,19 @@ import torch
 
 from smga.adapter import SMGAAdapter, SMGAConfig
 from smga.data import FINANCE, make_synthetic_batch
-from smga.preparation import code, in_window, risk_labels
+from smga.preparation import code, in_window, risk_labels, select_model_evidence
 from smga.store import load_graph_json
 
 
 class PreparationTests(unittest.TestCase):
+    def test_preparation_keeps_all_images_unless_limit_is_explicit(self):
+        rows = [
+            {"company_id": "c1", "modality": "vision", "available_at": f"2024-0{i}-01", "evidence_id": f"i{i}"}
+            for i in range(1, 4)
+        ]
+        self.assertEqual(len(select_model_evidence(rows)), 3)
+        self.assertEqual(len(select_model_evidence(rows, max_images=2)), 2)
+
     def test_identifiers_preserve_zeros_and_market(self):
         self.assertEqual(code(1), "000001.SZ")
         self.assertEqual(code("A600519"), "600519.SH")

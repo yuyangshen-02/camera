@@ -222,6 +222,10 @@ class ImageScreenTests(unittest.TestCase):
             candidates = [
                 {"evidence_id": "img-keep", "company_id": "c1", "source_kind": "commons_supplement",
                  "modality": "vision", "image_path": "/unused", "historical_verified": False, "available_at": "2024-05-01"},
+                {"evidence_id": "img-keep2", "company_id": "c1", "source_kind": "commons_supplement",
+                 "modality": "vision", "image_path": "/unused", "historical_verified": False, "available_at": "2024-06-01"},
+                {"evidence_id": "img-keep3", "company_id": "c1", "source_kind": "commons_supplement",
+                 "modality": "vision", "image_path": "/unused", "historical_verified": False, "available_at": "2024-07-01"},
                 {"evidence_id": "img-wiki", "company_id": "c1", "source_kind": "wikipedia_image",
                  "modality": "vision", "image_path": "/unused", "historical_verified": True, "available_at": "2024-05-01"},
                 {"evidence_id": "img-error", "company_id": "c2", "source_kind": "commons_supplement",
@@ -232,6 +236,8 @@ class ImageScreenTests(unittest.TestCase):
             manifest = {"entries": [{"evidence_id": r["evidence_id"]} for r in candidates]}
             result_path = root / "results.jsonl"
             rows = [{"evidence_id": "img-keep", "decision": "keep", "original_image_sha256": digest},
+                    {"evidence_id": "img-keep2", "decision": "keep", "original_image_sha256": "b" * 64},
+                    {"evidence_id": "img-keep3", "decision": "keep", "original_image_sha256": "c" * 64},
                     {"evidence_id": "img-wiki", "decision": "keep", "original_image_sha256": digest},
                     {"evidence_id": "img-error", "decision": "error", "error": "provider blocked image"}]
             result_path.write_text("".join(json.dumps(r)+"\n" for r in rows))
@@ -241,10 +247,14 @@ class ImageScreenTests(unittest.TestCase):
             report = export_datasets(root, result_path, manifest, out, exclude_errors=True)
             interface_out = json.loads((out / "dataset_interface_image_screened.json").read_text())
             strict_out = json.loads((out / "dataset_strict_image_screened.json").read_text())
-            self.assertEqual([r["evidence_id"] for r in interface_out["evidence"]], ["finance-1", "img-keep"])
+            exported_images = [r for r in interface_out["evidence"] if r.get("modality") == "vision"]
+            self.assertEqual([r["evidence_id"] for r in exported_images], ["img-keep", "img-keep2", "img-keep3"])
+            self.assertEqual([r["image_index"] for r in exported_images], [0, 1, 2])
             self.assertFalse(interface_out["evidence"][1]["historical_verified"])
             self.assertEqual(len(strict_out["evidence"]), 1)
             self.assertEqual(interface_out["companies"], companies)
+            self.assertIsNone(report["per_company_image_cap"])
+            self.assertEqual(report["max_images_per_company"], 3)
             self.assertEqual(report["excluded_error_count"], 1)
             self.assertEqual(report["excluded_error_evidence_ids"], ["img-error"])
 
