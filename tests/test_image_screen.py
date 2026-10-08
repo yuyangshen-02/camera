@@ -9,7 +9,7 @@ from PIL import Image
 
 from smga.image_screen import (ApiError, PauseRun, QwenImageScreen, export_datasets, image_payload,
                                make_manifest, price_usage, safe_context, screen_entries, select_pilot,
-                               validate_judgment)
+                               validate_judgment, render_html, write_review_csv)
 
 
 class FakeClient:
@@ -184,6 +184,26 @@ class ImageScreenTests(unittest.TestCase):
             self.assertNotIn("secret future", prompt)
             self.assertFalse(body["enable_search"])
             self.assertFalse(body["enable_thinking"])
+
+    def test_review_artifacts_include_company_names_and_match_sheet_row_ids(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            image = root / "image.jpg"
+            Image.new("RGB", (20, 20), "white").save(image)
+            entry = {**sample_entry(image), "company_name": "Readable Example Ltd"}
+            result = {"e1": {"decision": "keep", "event_relation": "not_provided",
+                     "judgment": {"company_relation": "related", "image_type": "building",
+                         "image_use": "useful_photo", "content_legibility": "clear",
+                         "needs_review": False, "visible_evidence": "visible sign", "reason": "match"}}}
+            page = root / "review.html"
+            render_html([entry], result, page, "pilot")
+            self.assertIn("Readable Example Ltd", page.read_text())
+            csv_path = root / "review.csv"
+            write_review_csv([entry], result, csv_path)
+            content = csv_path.read_text(encoding="utf-8-sig")
+            self.assertIn("Readable Example Ltd", content)
+            self.assertIn("e1", content)
+            self.assertEqual(len(list((root / "thumbnails").glob("*.jpg"))), 1)
 
     def test_export_preserves_companies_targets_splits_and_historical_flags(self):
         with tempfile.TemporaryDirectory() as folder:

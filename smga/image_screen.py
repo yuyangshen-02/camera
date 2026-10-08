@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import csv
 import hashlib
 import html
 import io
@@ -545,13 +546,37 @@ def render_html(entries: list[dict], results: dict, output: Path, title: str):
             image_ref = f'<img src="thumbnails/{thumb_name}" alt="candidate image">'
         except Exception:
             image_ref = '<p>Image could not be decoded</p>'
-        cards.append(f"<article>{image_ref}<h3>{html.escape(item['company_id'])} · {html.escape(item['source_kind'])} · {html.escape(row.get('decision','pending'))}</h3>"
+        cards.append(f"<article>{image_ref}<h3>{html.escape(item.get('company_name',''))} [{html.escape(item['company_id'])}] · {html.escape(item['source_kind'])} · {html.escape(row.get('decision','pending'))}</h3>"
             f"<p>{html.escape(item['evidence_id'])}</p><p>{html.escape(j.get('company_relation',''))} / {html.escape(j.get('image_type',''))} / {html.escape(j.get('image_use',''))}</p>"
             f"<p>{html.escape(j.get('visible_evidence',''))}</p><p>{html.escape(j.get('reason',row.get('error','')))}</p></article>")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("<!doctype html><html lang='zh'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>"
         + html.escape(title) + "</title><style>body{font:15px sans-serif;margin:20px;background:#f5f5f5}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}article{background:white;padding:12px;border-radius:8px;overflow-wrap:anywhere}img{width:100%;height:220px;object-fit:contain;background:#ddd}h3{font-size:16px}</style><h1>"
         + html.escape(title) + "</h1><main>" + "".join(cards) + "</main></html>", encoding="utf-8")
+
+
+def write_review_csv(entries: list[dict], results: dict, output: Path) -> None:
+    fields = ["row", "company_id", "company_name", "source_kind", "evidence_id", "decision",
+              "company_relation", "image_type", "image_use", "content_legibility", "needs_review",
+              "visible_evidence", "reason", "event_relation", "source_historical_verified",
+              "attempts", "total_tokens", "estimated_api_cost_rmb", "original_sha256"]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for index, item in enumerate(entries, 1):
+            result = results.get(item["evidence_id"], {})
+            judgment = result.get("judgment", {})
+            writer.writerow({"row": index, "company_id": item["company_id"],
+                "company_name": item.get("company_name"), "source_kind": item["source_kind"],
+                "evidence_id": item["evidence_id"], "decision": result.get("decision", "pending"),
+                **{key: judgment.get(key) for key in ["company_relation", "image_type", "image_use",
+                    "content_legibility", "needs_review", "visible_evidence", "reason"]},
+                "event_relation": result.get("event_relation", "not_provided"),
+                "source_historical_verified": item.get("historical_verified") is True,
+                "attempts": result.get("attempts", 0), "total_tokens": (result.get("usage") or {}).get("total_tokens", 0),
+                "estimated_api_cost_rmb": result.get("estimated_api_cost_rmb", 0.),
+                "original_sha256": item.get("original_sha256")})
 
 
 def export_datasets(root: Path, results_path: Path, manifest: dict, output_dir: Path, max_images: int = 2) -> dict:
@@ -682,6 +707,7 @@ def main():
         contact_dir = run_dir / "pilot_contact_sheets"
         sheets = render_contact_sheets(sample, results, contact_dir)
         render_html(sample, results, run_dir / "pilot_review.html", "100-image Qwen screening pilot")
+        write_review_csv(sample, results, run_dir / "pilot_review.csv")
         summary.update({"manifest": str(manifest_path), "pilot_manifest": str(pilot_path),
             "results": str(results_path), "contact_sheets": sheets,
             "review_page": str(run_dir / "pilot_review.html"), "automatic_full_screening_started": False})
@@ -701,6 +727,7 @@ def main():
         if summary["full_coverage"]:
             results = load_results(results_path)
             render_html(manifest["entries"], results, run_dir / "full_review.html", "Full 2024 image-screening results")
+            write_review_csv(manifest["entries"], results, run_dir / "full_review.csv")
             render_contact_sheets(manifest["entries"], results, run_dir / "full_contact_sheets")
         print(json.dumps(summary, ensure_ascii=False), flush=True)
         return
@@ -711,6 +738,7 @@ def main():
         results = load_results(results_path)
         output = args.output or run_dir / "full_review.html"
         render_html(manifest["entries"], results, output, "2024 image-screening results")
+        write_review_csv(manifest["entries"], results, output.with_suffix(".csv"))
         print(json.dumps({"review_page": str(output), "decisions": dict(Counter(r.get("decision") for r in results.values()))}, ensure_ascii=False))
         return
     if args.action == "export":
