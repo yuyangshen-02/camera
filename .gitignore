@@ -17,6 +17,7 @@ dist/
 *.pem
 *.key
 .DS_Store
+.secrets/
 
 # Datasets, downloaded backbones, checkpoints and experiment outputs
 data/

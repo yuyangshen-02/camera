@@ -47,6 +47,22 @@ bash scripts/experiment.sh train
 
 `configs/experiment_dense.toml` 是另一个显存检查配置：保留全部邻居和已选图片，把图片上限降低为 64 视觉 tokens，并允许最多 131072 个填充 tokens。它用于评估高连接度公司的资源需求；图片分辨率不同，后续正式实验需要固定使用的预算。调用时追加 `--config configs/experiment_dense.toml`。
 
+## 图片筛查 API
+
+`configs/image_screen.toml` 单独配置云端筛查模型，默认固定为 `qwen3.7-flash-2026-07-15`。把 `base_url` 改为密钥所属工作空间的 OpenAI 兼容地址。密钥从 `DASHSCOPE_API_KEY` 环境变量读取，或从工作目录下 `.secrets/qwen_api.json` 的 `api_key` 字段读取；凭据文件权限须为 `600`，目录权限建议为 `700`，该目录已被 Git 忽略。配置模板不含密钥。
+
+```bash
+cd /path/to/corporate-risk-2024-2025
+# 检查授权、模型权限，并请求一张实际候选图片
+bash scripts/image_screen.sh check
+# 明确指定小批量请求数量后运行；默认只处理一张
+bash scripts/image_screen.sh screen --limit 10
+```
+
+程序上传图片和白名单来源字段，不发送风险标签、2025 评分、split 或既有相关性判断。它分别输出公司相关性和事件相关性；没有提供具体事件时，事件关系只能为 `not_provided`。可通过 `--input` 传入候选 JSONL，在图片记录的 `screen_event` 中提供 `event_id` 及 `description`、`text` 或 `caption`，并保留 `available_at`、`historical_verified`。
+
+检查结果保存在 `reports/api_image_check.json`；批量结果追加到 `reports/api_image_screen.jsonl`，包含请求及返回模型、输入上下文、图像和提示词哈希、token 用量与原始响应。每次执行都会发起新请求，按指定数量计费。筛查结果不会自动改动候选数据、历史验证标志或正式训练输入，不能替代日期、文件版本和图文来源对应的审核。该入口使用云端推理，不加载本地主模型或使用 GPU。
+
 ## 数据口径
 
 - 公司 ID 固定为字符串 `000001.SZ` / `600519.SH` / `920xxx.BJ`。旧 `A000001`、裸代码和唯一明确的公司名映射保留在元数据；模糊或同名主体不自动合并。公司名仅用于来源解析，不作为 VLM 的财务风险特征。
