@@ -147,9 +147,21 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
             if not gradients or not all(bool(torch.isfinite(g).all()) for g in gradients):
                 raise FloatingPointError("regression gradients are absent or nonfinite")
             gradient_checked = True
-            torch.nn.utils.clip_grad_norm_(params, 1.)
+            gradient_norm = torch.nn.utils.clip_grad_norm_(params, 1.)
             optimizer.step()
             optimizer_steps += 1
+            progress = {"stage": "regression_training", "epoch": epoch, "epochs": epochs,
+                        "train_companies_completed": count, "train_companies_per_epoch": len(rows),
+                        "optimizer_steps": optimizer_steps, "gradients_finite": True,
+                        "gradient_norm_before_clip": float(gradient_norm),
+                        "running_normalized_loss": total / count,
+                        "elapsed_seconds": time.perf_counter() - started,
+                        "peak_cuda_memory_bytes": torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0}
+            progress_path = output_dir / "progress.json.tmp"
+            progress_path.write_text(json.dumps(progress, ensure_ascii=False, allow_nan=False))
+            progress_path.replace(output_dir / "progress.json")
+            if optimizer_steps == 1 or optimizer_steps % 10 == 0:
+                print(json.dumps(progress), flush=True)
         val = evaluate(model, graph, provider, "val", batch_size, depth, device, target_normalizer)[0] if use_validation else None
         history.append({"epoch": epoch, "train_normalized_mse_plus_alignment": total / count, "validation": val})
         print(json.dumps({"stage": "regression_epoch", **history[-1]}), flush=True)
