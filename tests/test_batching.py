@@ -84,11 +84,35 @@ class BatchingTests(unittest.TestCase):
         for c in chunks:
             vision = [row for row in c["evidence_rows"] if int(self.graph.item_modality[row]) == VISION]
             if vision:
-                expected = torch.cat([self.inputs["pixel_values"][int(self.graph.image_indices[i])*4:int(self.graph.image_indices[i])*4+4] for i in vision])
+                occurrence_order = sorted(vision, key=lambda i: (int(self.graph.item_company[i]), int(self.graph.item_spans[i, 0])))
+                expected = torch.cat([self.inputs["pixel_values"][int(self.graph.image_indices[i])*4:int(self.graph.image_indices[i])*4+4] for i in occurrence_order])
                 torch.testing.assert_close(c["inputs"]["pixel_values"], expected)
             self.assertEqual(c["graph"].company_ids, [self.graph.company_ids[i] for i in c["company_rows"]])
         with self.assertRaises(ValueError):
             length_buckets([20], 10)
+
+    def test_evidence_table_order_does_not_reorder_native_image_occurrences(self):
+        graph = copy.deepcopy(self.graph)
+        graph.item_company = graph.num_companies - 1 - graph.item_company
+        vision = torch.nonzero(graph.item_modality == VISION).flatten().tolist()
+        occurrence_order = sorted(vision, key=lambda i: (int(graph.item_company[i]), int(graph.item_spans[i, 0])))
+        grids, patches = [], []
+        for image_index, row in enumerate(occurrence_order):
+            graph.image_indices[row] = image_index
+            grid = [1, 2, 2 * (image_index + 1)]
+            grids.append(grid)
+            patches.append(torch.full((4 * (image_index + 1), 1), float(image_index)))
+        inputs = {**self.inputs, "image_grid_thw": torch.tensor(grids), "pixel_values": torch.cat(patches)}
+        self.assertNotEqual(vision, occurrence_order)
+        for chunk in chunk_inputs(graph, inputs, self.lengths, 42):
+            local_order = sorted([i for i in range(chunk["graph"].num_items) if int(chunk["graph"].item_modality[i]) == VISION],
+                                 key=lambda i: (int(chunk["graph"].item_company[i]), int(chunk["graph"].item_spans[i, 0])))
+            expected_ids = [int(graph.image_indices[chunk["evidence_rows"][i]]) for i in local_order]
+            if not expected_ids:
+                continue
+            torch.testing.assert_close(chunk["inputs"]["image_grid_thw"], inputs["image_grid_thw"][expected_ids])
+            torch.testing.assert_close(chunk["inputs"]["pixel_values"], torch.cat([patches[i] for i in expected_ids]))
+            self.assertEqual(chunk["graph"].image_indices[local_order].tolist(), list(range(len(local_order))))
 
     def test_global_graph_logits_and_gradients_match_unbucketed_execution(self):
         for checkpointing in (False, True):
@@ -164,6 +188,64 @@ class BatchingTests(unittest.TestCase):
                 torch.testing.assert_close(parameter.grad, other[name].grad, atol=5e-6, rtol=5e-5, msg=name)
         full.close()
         chunked.close()
+
+    def test_native_multimodal_images_match_with_reordered_evidence_and_variable_grids(self):
+        try:
+            from transformers import Qwen2VLConfig, Qwen2VLForConditionalGeneration
+        except ImportError:
+            self.skipTest("optional Qwen dependencies unavailable")
+        graph = copy.deepcopy(self.graph)
+        graph.item_company = graph.num_companies - 1 - graph.item_company
+        graph.early_feature_mask.zero_()
+        vision_rows = torch.nonzero(graph.item_modality == VISION).flatten().tolist()
+        occurrence_order = sorted(vision_rows, key=lambda row: int(graph.item_company[row]))
+        grids, pixels, image_by_owner = [], [], {}
+        for image_index, row in enumerate(occurrence_order):
+            graph.image_indices[row] = image_index
+            image_by_owner[int(graph.item_company[row])] = (row, image_index + 1)
+            grids.append([1, 2, 2 * (image_index + 1)])
+            pixels.append(torch.randn(4 * (image_index + 1), 24))
+        sequences = []
+        for owner in range(graph.num_companies):
+            sequence = [7, 8, 9, 10, 11, 12]
+            if owner in image_by_owner:
+                row, image_tokens = image_by_owner[owner]
+                sequence += [52] + [51] * image_tokens + [53]
+                graph.item_spans[row] = torch.tensor([7, 7 + image_tokens])
+            graph.company_positions[owner], graph.decision_positions[owner] = len(sequence), len(sequence) + 1
+            sequences.append(sequence + [62, 63])
+        lengths = [len(sequence) for sequence in sequences]
+        ids = torch.zeros(graph.num_companies, max(lengths), dtype=torch.long)
+        masks = torch.zeros_like(ids)
+        for row, sequence in enumerate(sequences):
+            ids[row, :len(sequence)] = torch.tensor(sequence)
+            masks[row, :len(sequence)] = 1
+        inputs = {"input_ids": ids, "attention_mask": masks,
+                  "image_grid_thw": torch.tensor(grids), "pixel_values": torch.cat(pixels)}
+        config = Qwen2VLConfig(
+            image_token_id=51, video_token_id=50, vision_start_token_id=52, vision_end_token_id=53,
+            text_config={"vocab_size":64, "hidden_size":16, "intermediate_size":32,
+                         "num_hidden_layers":4, "num_attention_heads":2, "num_key_value_heads":2,
+                         "max_position_embeddings":128,
+                         "rope_scaling":{"rope_type":"default", "mrope_section":[1,1,2]}},
+            vision_config={"depth":1, "embed_dim":16, "hidden_size":16, "num_heads":2,
+                           "patch_size":2, "temporal_patch_size":2, "spatial_merge_size":2})
+        full = QwenSMGA(Qwen2VLForConditionalGeneration(config), SMGAAdapter(self.config), [2], gradient_checkpointing=True)
+        chunked = QwenSMGA(Qwen2VLForConditionalGeneration(config), SMGAAdapter(self.config), [2], gradient_checkpointing=True)
+        torch.nn.init.normal_(full.adapter.layer_up[0].weight, std=0.03)
+        chunked.load_state_dict(full.state_dict())
+        full.train(); chunked.train()
+        a = full(copy.deepcopy(graph), **inputs)
+        b = chunked(copy.deepcopy(graph), qwen_chunks=chunk_inputs(graph, inputs, lengths, 42))
+        torch.testing.assert_close(a["logits"], b["logits"], atol=3e-6, rtol=1e-5)
+        torch.testing.assert_close(a["graph_outputs"][0].company_states, b["graph_outputs"][0].company_states)
+        for output in (a, b):
+            (output["logits"][graph.train_mask].square().sum() + output["alignment_loss"]).backward()
+        parameters = dict(chunked.named_parameters())
+        for name, parameter in full.named_parameters():
+            if parameter.grad is not None:
+                torch.testing.assert_close(parameter.grad, parameters[name].grad, atol=5e-6, rtol=5e-5, msg=name)
+        full.close(); chunked.close()
 
     def test_pooled_adapter_read_matches_native_span_means(self):
         adapter = SMGAAdapter(self.config)

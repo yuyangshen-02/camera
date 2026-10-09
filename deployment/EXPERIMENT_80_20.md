@@ -6,6 +6,7 @@
 - 有评分公司按分数排序分层，种子 17，训练 80%、测试 20%，不单设验证集；总训练人数取四舍五入的 80%。缺分数的公司作为无监督图邻居。
 - Wikipedia 正文作为文本来源，同条目正文和内嵌图片作为页面级配对，来源名称保留。历史版本、财务原始披露版本及关系披露时间检查按研究者决定暂缓；本轮属于探索实验，不能描述为已核验的历史回测。
 - 使用现有 Qwen2-VL-7B-Instruct；冻结骨干，固定训练 30 轮、学习率 1e-4、训练种子 17。无早停，使用最终轮 checkpoint，不根据测试结果选模型。
+- 故障恢复另存 `latest_training_state.pt`：首次参数更新、每 50 次更新及每轮末原子写入参数、优化器、已完成位置、当前随机顺序和随机数状态；恢复时核对完整数据与训练设置，不用于选择评估模型。
 
 ## 数据与接口
 
@@ -35,6 +36,10 @@
 - 服务器报告：`reports/pilot_latest.json`、`reports/smoke_strict_exploratory_80_20.json`、`reports/exploratory_all_company_budgets.json`、`reports/tests_exploratory_80_20.log`；其中 smoke 文件名的 strict 是旧命名，报告内实际数据模式为 exploratory。
 - 历史版本检查仍按约定暂缓；正式全量训练未启动。
 
+上述为首次启动前的验收记录。首次全量训练于 2026-10-09 21:41（北京时间）因多图分组顺序错误中断，没有中途存档。随后修复图片占位与网格顺序，增加包含实际视觉塔的多图预测/梯度一致性测试，以及中断后逐位一致的断点续训测试；保留失败运行的快照和日志。
+
+修复后的 61 项测试通过，包含 CUDA 优化器与随机数状态恢复；原失败目标 `300518.SZ` 的旧输入能复现原报错，修复后 GPU 前向和反向通过。
+
 ## 服务器操作
 
 在项目根目录，已安装本项目的 `.venv` 环境中执行：
@@ -55,4 +60,13 @@
 .venv/bin/python -m smga.server train --root "$PWD" \
   --dataset-file data/prepared/exploratory_2024_2025/dataset_exploratory.json \
   --config configs/exploratory_80_20.toml --experiment-mode exploratory
+```
+
+需要恢复已启动的固定 30 轮训练时，使用该次运行保存的数据快照（数据、划分和训练设置必须一致）：
+
+```bash
+.venv/bin/python -m smga.server train --root "$PWD" \
+  --dataset-file runs/exploratory-zchina-80-20/dataset_snapshot.json \
+  --config configs/exploratory_80_20.toml --experiment-mode exploratory \
+  --resume runs/exploratory-zchina-80-20/latest_training_state.pt
 ```

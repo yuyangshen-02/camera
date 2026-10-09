@@ -13,6 +13,7 @@ from torch.nn import functional as F
 
 from .data import incoming_k_hop_subgraph, RELATION_NAMES
 from .engine import fit_financial_normalizer, apply_financial_normalizer, seed_everything
+from .checkpointing import training_contract, save_recovery_checkpoint, load_recovery_checkpoint
 
 
 def regression_metrics(actual: torch.Tensor, predicted: torch.Tensor) -> dict:
@@ -109,6 +110,12 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
     if use_validation and not targets(graph, "val"):
         raise ValueError("validation checkpoint selection requires a validation split")
     checkpoint_file = "best_qwen_adapter.pt" if use_validation else "final_qwen_adapter.pt"
+    recovery_every = int(training.get("checkpoint_every_optimizer_steps", 0 if use_validation else 50))
+    if recovery_every < 0:
+        raise ValueError("checkpoint_every_optimizer_steps must be non-negative")
+    resume_from = training.get("resume_from")
+    if resume_from and use_validation:
+        raise ValueError("recovery resume currently supports fixed final_epoch training")
     model.to(device)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=float(training.get("learning_rate", 1e-4)), weight_decay=float(training.get("weight_decay", .01)))
@@ -119,11 +126,31 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
     optimizer_steps, gradient_checked = 0, False
     alignment_observed = []
     started = time.perf_counter()
-    for epoch in range(1, epochs + 1):
+    contract = training_contract(graph, training, model, model_metadata)
+    recovery_path = output_dir / "latest_training_state.pt"
+    resume, first_epoch = None, 1
+    if resume_from:
+        resume = load_recovery_checkpoint(Path(resume_from), model, optimizer, contract, device)
+        first_epoch = int(resume["epoch"])
+        optimizer_steps = int(resume["optimizer_steps"])
+        gradient_checked = optimizer_steps > 0
+        history = resume["history"]
+        alignment_observed = resume["alignment_observed"]
+        generator.set_state(resume["shuffle_generator_state"].cpu())
+        started -= float(resume["elapsed_seconds"])
+        print(json.dumps({"stage": "regression_resumed", "epoch": first_epoch,
+                          "next_window_start": resume["next_window_start"],
+                          "optimizer_steps": optimizer_steps, "resume_from": str(resume_from)}), flush=True)
+    for epoch in range(first_epoch, epochs + 1):
         model.train()
-        shuffled = torch.tensor(rows)[torch.randperm(len(rows), generator=generator)].tolist()
-        total, count = 0., 0
-        for start in range(0, len(rows), batch_size * accumulation):
+        if resume is not None and epoch == first_epoch:
+            shuffled = resume["shuffled"]
+            total, count = float(resume["total_loss"]), int(resume["count"])
+            next_start = int(resume["next_window_start"])
+        else:
+            shuffled = torch.tensor(rows)[torch.randperm(len(rows), generator=generator)].tolist()
+            total, count, next_start = 0., 0, 0
+        for start in range(next_start, len(rows), batch_size * accumulation):
             window = shuffled[start:start + batch_size * accumulation]
             optimizer.zero_grad(set_to_none=True)
             for offset in range(0, len(window), batch_size):
@@ -162,6 +189,17 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
             progress_path.replace(output_dir / "progress.json")
             if optimizer_steps == 1 or optimizer_steps % 10 == 0:
                 print(json.dumps(progress), flush=True)
+            if recovery_every and not use_validation and (optimizer_steps == 1 or optimizer_steps % recovery_every == 0 or start + len(window) == len(rows)):
+                save_recovery_checkpoint(recovery_path, model, optimizer, contract,
+                    {"epoch": epoch, "next_window_start": start + len(window), "shuffled": shuffled,
+                     "total_loss": total, "count": count, "optimizer_steps": optimizer_steps,
+                     "history": history, "alignment_observed": alignment_observed,
+                     "shuffle_generator_state": generator.get_state(),
+                     "elapsed_seconds": time.perf_counter() - started,
+                     "financial_normalizer": financial_normalizer, "target_normalizer": target_normalizer})
+                print(json.dumps({"stage": "recovery_checkpoint", "epoch": epoch,
+                                  "optimizer_steps": optimizer_steps, "next_window_start": start + len(window),
+                                  "path": str(recovery_path)}), flush=True)
         val = evaluate(model, graph, provider, "val", batch_size, depth, device, target_normalizer)[0] if use_validation else None
         history.append({"epoch": epoch, "train_normalized_mse_plus_alignment": total / count, "validation": val})
         print(json.dumps({"stage": "regression_epoch", **history[-1]}), flush=True)
@@ -203,6 +241,8 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
                "train_mean_baseline_test": regression_metrics(test_actual, torch.full_like(test_actual, target_normalizer["mean"].item())),
                "elapsed_seconds": time.perf_counter() - started, "trainable_parameters": sum(p.numel() for p in params),
                "optimizer_steps": optimizer_steps, "gradients_finite": gradient_checked,
+               "resumed_from": str(resume_from) if resume_from else None,
+               "recovery_checkpoint": str(recovery_path) if recovery_path.exists() else None,
                "training_alignment_losses_with_pairs": alignment_observed,
                "peak_cuda_memory_bytes": torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0,
                "history": history, "predictions": predictions}

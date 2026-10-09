@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ def main() -> None:
     parser.add_argument("--dataset", choices=["strict", "interface"])
     parser.add_argument("--dataset-file", type=Path, help="explicit prepared JSON, including the merged exploratory dataset")
     parser.add_argument("--experiment-mode", choices=["strict", "exploratory"], default="strict")
+    parser.add_argument("--resume", type=Path, help="resume fixed final_epoch training from a recovery checkpoint")
     parser.add_argument("--target", help="company ID to probe with its exact neighborhood")
     parser.add_argument("--backbone", default="Qwen2-VL-7B-Instruct")
     args = parser.parse_args()
@@ -162,6 +164,11 @@ def main() -> None:
     model = QwenSMGA(backbone, SMGAAdapter(cfg), insert_layers, gradient_checkpointing=True).to("cuda")
     model.set_marker_token_ids(provider.marker_token_ids)
     training = {**config.get("training", {}), "graph_depth": cfg.graph_depth}
+    metadata = {**metadata, "dataset_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    if args.resume:
+        if args.action != "train":
+            raise ValueError("--resume is only supported for full training")
+        training["resume_from"] = str(args.resume.resolve())
     batch_provider = provider
     initial, batches = {}, []
     if pilot_dir:

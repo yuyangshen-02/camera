@@ -46,14 +46,17 @@ def chunk_inputs(batch: GraphBatch, inputs: dict[str, torch.Tensor], lengths: li
                                      as_tuple=False).flatten()
         width = max(lengths[row] for row in rows)
         local = {key: inputs[key][rows, :width].contiguous() for key in ("input_ids", "attention_mask")}
-        image_ids = [int(batch.image_indices[row]) for row in evidence_rows.tolist()
-                     if int(batch.item_modality[row]) == VISION]
+        # Processor images follow company/sequence occurrence order, which can
+        # differ from the global evidence-table order. Preserve that ordering
+        # for Qwen's image placeholders and its multimodal RoPE calculation.
+        image_ids = sorted(int(batch.image_indices[row]) for row in evidence_rows.tolist()
+                           if int(batch.item_modality[row]) == VISION)
         if image_ids:
             if grid is None or min(image_ids) < 0:
                 raise ValueError("image evidence requires valid processor image indices")
             local["image_grid_thw"] = grid[image_ids].contiguous()
             local["pixel_values"] = torch.cat([inputs["pixel_values"][offsets[i]:offsets[i+1]] for i in image_ids])
-            image_rows = torch.nonzero(graph.item_modality == VISION, as_tuple=False).flatten()
-            graph.image_indices[image_rows] = torch.arange(len(image_ids), device=graph.image_indices.device)
+            # incoming_k_hop_subgraph already maps sorted original image IDs to
+            # the corresponding local indices, including non-monotonic rows.
         chunks.append({"graph": graph, "company_rows": rows, "evidence_rows": evidence_rows.tolist(), "inputs": local})
     return chunks
