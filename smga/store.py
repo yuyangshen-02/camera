@@ -74,7 +74,19 @@ def load_graph_json(
         available = item.get("available_at")
         if not available:
             raise ValueError(f"evidence {evidence_id!r} is missing verified available_at")
-        check_cutoff(available, window_start, window_end)
+        temporal_exception = data_cfg.get("temporal_exceptions", {}).get(evidence_id)
+        if temporal_exception:
+            if (data_cfg.get("mode") not in {"exploratory", "pilot"}
+                    or data_cfg.get("historical_evaluation") is not False
+                    or item.get("historical_verified") is not False
+                    or item.get("source_kind") != "wikipedia_latest_exploratory"
+                    or temporal_exception != "latest_wikipedia_version_deferred"):
+                raise ValueError(f"invalid temporal exception for {evidence_id!r}")
+            observed_time = datetime.fromisoformat(str(available).replace("Z", "+00:00"))
+            if observed_time.tzinfo is None:
+                raise ValueError("exploratory source timestamps must include a timezone")
+        else:
+            check_cutoff(available, window_start, window_end)
         feature = list(item.get("financial_values", [])) if modality == FINANCE else []
         observed = list(item.get("financial_mask", [v is not None for v in feature])) if modality == FINANCE else []
         if modality == FINANCE and (len(feature) != financial_fields or len(observed) != financial_fields):
@@ -191,7 +203,7 @@ def load_graph_json(
         seed = int(data_cfg.get("split_seed", 17) if split_seed is None else split_seed)
         if task == "regression":
             from .targets import regression_splits
-            splits = regression_splits(company_ids, targets, seed)
+            splits = regression_splits(company_ids, targets, seed, data_cfg.get("split_scheme", "60_20_20"))
         else:
             rng = random.Random(seed)
             splits = ["unlabeled"] * len(companies)

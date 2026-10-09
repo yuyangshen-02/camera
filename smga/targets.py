@@ -11,12 +11,36 @@ import random
 from pathlib import Path
 
 
-def regression_splits(company_ids: list[str], values: list[float | None], seed: int = 17) -> list[str]:
-    """Deterministic 60/20/20 company splits, stratified by score ranks."""
+def regression_splits(company_ids: list[str], values: list[float | None], seed: int = 17,
+                      scheme: str = "60_20_20") -> list[str]:
+    """Deterministic company splits stratified by score ranks; missing scores stay unlabeled."""
+    if len(company_ids) != len(values) or len(set(company_ids)) != len(company_ids):
+        raise ValueError("splitting requires unique company IDs and one value per company")
+    if scheme not in {"60_20_20", "80_20"}:
+        raise ValueError("split scheme must be 60_20_20 or 80_20")
     known = sorted((i for i, v in enumerate(values) if v is not None and math.isfinite(v)),
                    key=lambda i: (values[i], company_ids[i]))
     splits = ["unlabeled"] * len(values)
     if not known:
+        return splits
+    if scheme == "80_20":
+        if len(known) < 2:
+            raise ValueError("80/20 splitting needs at least two scored companies")
+        bins = max(1, min(10, len(known) // 5))
+        strata = [known[b * len(known) // bins:(b + 1) * len(known) // bins] for b in range(bins)]
+        counts = [max(1, min(len(rows) - 1, int(.8 * len(rows)))) for rows in strata]
+        total = min(len(known) - 1, max(1, round(.8 * len(known))))
+        order = sorted(range(bins), key=lambda b: (-(.8 * len(strata[b]) - counts[b]), b))
+        for b in order:
+            if sum(counts) >= total:
+                break
+            if counts[b] < len(strata[b]) - 1:
+                counts[b] += 1
+        rng = random.Random(seed)
+        for rows, nt in zip(strata, counts):
+            rng.shuffle(rows)
+            for i in rows[:nt]: splits[i] = "train"
+            for i in rows[nt:]: splits[i] = "test"
         return splits
     if len(known) < 3:
         raise ValueError("regression needs at least three scored companies for train/validation/test")
@@ -67,7 +91,7 @@ def read_zchina_scores(path: Path) -> dict[str, dict]:
     return result
 
 
-def import_scores(root: Path, source: Path) -> dict:
+def import_scores(root: Path, source: Path, split_scheme: str = "60_20_20") -> dict:
     from .preparation import write_jsonl
     source = source.resolve()
     scores = read_zchina_scores(source)
@@ -77,7 +101,7 @@ def import_scores(root: Path, source: Path) -> dict:
         raise ValueError(f"score companies absent from canonical registry: {unmatched[:10]}")
     ids = sorted(canonical)
     values = [scores.get(i, {}).get("target_value") for i in ids]
-    splits = regression_splits(ids, values)
+    splits = regression_splits(ids, values, scheme=split_scheme)
     companies = [{**canonical[i], "label": -1, "target_value": v, "split": split,
                   "target_status": scores[i]["status"] if i in scores else "outside_score_target_roster"}
                  for i, v, split in zip(ids, values, splits)]
@@ -86,7 +110,8 @@ def import_scores(root: Path, source: Path) -> dict:
                   "target_source_sha256": digest, "target_source": str(source),
                   "target_definition": "0.517-0.460*TL/TA+9.320*NI/mean(TA2024,TA2025)+0.388*(CA-CL)/TA+1.158*(SR+UP)/TA",
                   "target_scale": "raw continuous score; training-only standardization",
-                  "split_strategy": "score_rank_strata_60_20_20", "split_seed": 17}
+                  "split_strategy": "score_rank_strata_" + split_scheme,
+                  "split_scheme": split_scheme, "split_seed": 17}
     write_jsonl(root / "data/normalized/zchina_targets_2025.jsonl", scores.values())
     write_jsonl(root / "data/normalized/companies.jsonl", companies)
     for mode in ["strict", "interface"]:
@@ -111,8 +136,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--scores", type=Path, required=True)
+    p.add_argument("--split-scheme", choices=["60_20_20", "80_20"], default="60_20_20")
     args = p.parse_args()
-    print(json.dumps(import_scores(args.root.resolve(), args.scores), ensure_ascii=False, indent=2))
+    print(json.dumps(import_scores(args.root.resolve(), args.scores, args.split_scheme), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

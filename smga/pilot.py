@@ -23,6 +23,8 @@ def prepare_pilot(root: Path, raw: dict, graph, output: Path, depth: int = 1) ->
     """
     if graph.target_task != "regression":
         raise ValueError("ZChina pilot requires imported continuous targets")
+    if raw["data"].get("mode") == "exploratory":
+        return prepare_connected_pilot(raw, graph, output, depth)
     wiki = root / "data/raw/wikipedia"
     pages = {str(p["page_id"]): p for p in jsonl(wiki / "manifests/pages.jsonl")}
     images = {p["image_record_id"]: p for p in jsonl(wiki / "manifests/images.jsonl")}
@@ -121,5 +123,54 @@ def prepare_pilot(root: Path, raw: dict, graph, output: Path, depth: int = 1) ->
                 "relations": len(relations), "pairs": len(pairs), "graph_depth": depth,
                 "current_wikipedia_sources": added, "source_input_end": metadata["source_input_end"],
                 "actual_pilot_input_end": metadata["input_end"], "formal_training_started": False}
+    (output / "pilot_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return path
+
+
+def prepare_connected_pilot(raw: dict, graph, output: Path, depth: int = 1) -> Path:
+    """Exercise the prepared, screened dataset without adding unscreened raw data."""
+    if graph.val_mask.any():
+        raise ValueError("80/20 exploratory pilot must not contain validation targets")
+    finance_owners = set(graph.item_company[graph.item_modality == FINANCE].tolist())
+    degree = torch.bincount(graph.edge_index[:, 1], minlength=graph.num_companies)
+    paired_ids = {e["company_id"] for e in raw["evidence"]
+                  if e["evidence_id"] in {p["left_evidence_id"] for p in raw.get("pairs", [])}}
+    selected = {}
+    for split in ["train", "test"]:
+        rows = [i for i in (getattr(graph, split + "_mask") & graph.known_target_mask()).nonzero().flatten().tolist()
+                if i in finance_owners]
+        rows.sort(key=lambda i: (graph.company_ids[i] not in paired_ids, int(degree[i]), graph.company_ids[i]))
+        if len(rows) < 2:
+            raise ValueError(f"pilot requires two scored companies with finance in {split}")
+        selected[split] = rows[:2]
+    targets = [i for rows in selected.values() for i in rows]
+    probe = replace(graph, train_mask=torch.ones_like(graph.train_mask), val_mask=torch.zeros_like(graph.val_mask), test_mask=torch.zeros_like(graph.test_mask))
+    neighborhood, _ = incoming_k_hop_subgraph(probe, targets, depth, "train")
+    retained = set(neighborhood.company_ids)
+    assignments = {graph.company_ids[i]: split for split, rows in selected.items() for i in rows}
+    companies = [{**c, "split": assignments.get(c["company_id"], "unlabeled")}
+                 for c in raw["companies"] if c["company_id"] in retained]
+    evidence = [dict(e) for e in raw["evidence"] if e["company_id"] in retained]
+    ids = {e["evidence_id"] for e in evidence}
+    pairs = [p for p in raw.get("pairs", []) if p["left_evidence_id"] in ids and p["right_evidence_id"] in ids]
+    relations = [r for r in raw["relations"] if r["source_company_id"] in retained and r["target_company_id"] in retained]
+    image_index = 0
+    for e in evidence:
+        if e["modality"] == "vision":
+            e["image_index"] = image_index
+            image_index += 1
+    metadata = {**raw["data"], "mode": "pilot", "parent_mode": "exploratory", "training_allowed": False,
+                "source_input_end": raw["data"]["input_end"], "purpose": "connected screened-data pipeline check only",
+                "pilot_contains_current_wikipedia": any(e.get("source_kind") == "wikipedia_latest_exploratory" for e in evidence),
+                "temporal_exceptions": {k: v for k, v in raw["data"].get("temporal_exceptions", {}).items() if k in ids}}
+    output.mkdir(parents=True, exist_ok=False)
+    path = output / "dataset_pilot.json"
+    path.write_text(json.dumps({"data": metadata, "companies": companies, "evidence": evidence, "relations": relations, "pairs": pairs}, ensure_ascii=False, allow_nan=False))
+    manifest = {"purpose": metadata["purpose"], "targets": {s: [graph.company_ids[i] for i in rows] for s, rows in selected.items()},
+                "selection_strategy": "two original training and two original test companies; prioritize prepared same-page pairs and small exact neighborhoods",
+                "parent_split_scheme": raw["data"]["split_scheme"], "target_count": len(targets),
+                "companies_including_neighbors": len(companies), "evidence_counts": dict(Counter(e["modality"] for e in evidence)),
+                "relations": len(relations), "pairs": len(pairs), "graph_depth": depth,
+                "formal_training_started": False, "raw_wikipedia_injected": False}
     (output / "pilot_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     return path

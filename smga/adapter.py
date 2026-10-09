@@ -344,7 +344,8 @@ class SMGAAdapter(nn.Module):
         weights = torch.stack(loss_weights)
         return (torch.stack(losses) * weights).sum() / weights.sum().clamp_min(1e-8)
 
-    def _read_items(self, layer_hidden: torch.Tensor, batch: GraphBatch, insertion_index: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def _read_items(self, layer_hidden: torch.Tensor, batch: GraphBatch, insertion_index: int,
+                    pooled_hidden: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         n, a, d = batch.num_companies, batch.num_items, layer_hidden.shape[-1]
         device, dtype = layer_hidden.device, layer_hidden.dtype
         financial_dtype = self.financial_encoder[0].weight.dtype
@@ -362,12 +363,16 @@ class SMGAAdapter(nn.Module):
             if modality == FINANCE:
                 z[row] = self.layer_down[insertion_index](finance_encoded[row])
             else:
-                start, end = map(int, spans[row].tolist())
-                company = int(batch.item_company[row])
-                if not (0 <= start < end <= layer_hidden.shape[1]):
-                    raise ValueError(f"invalid decoder token span {(start, end)} for evidence row {row}")
                 down_dtype = self.layer_down[insertion_index].weight.dtype
-                z[row] = self.layer_down[insertion_index](layer_hidden[company, start:end].mean(0).to(down_dtype))
+                if pooled_hidden is None:
+                    start, end = map(int, spans[row].tolist())
+                    company = int(batch.item_company[row])
+                    if not (0 <= start < end <= layer_hidden.shape[1]):
+                        raise ValueError(f"invalid decoder token span {(start, end)} for evidence row {row}")
+                    pooled = layer_hidden[company, start:end].mean(0)
+                else:
+                    pooled = pooled_hidden[row]
+                z[row] = self.layer_down[insertion_index](pooled.to(down_dtype))
 
         # Counterpart fusion only uses explicitly paired items of the same company.
         counterpart = z.new_zeros(a, self.config.graph_width)
@@ -412,6 +417,7 @@ class SMGAAdapter(nn.Module):
         insertion_index: int = 0,
         edge_mask: torch.Tensor | None = None,
         relation_fusion: bool = True,
+        pooled_hidden: torch.Tensor | None = None,
     ) -> AdapterOutput:
         batch.validate(self.config.num_classes)
         if not 0 <= insertion_index < self.config.num_insertions:
@@ -420,9 +426,13 @@ class SMGAAdapter(nn.Module):
             device = self.layer_down[insertion_index].weight.device
             dtype = self.layer_down[insertion_index].weight.dtype
             early = batch.early_features
-            sequence_length = max(2, int(batch.item_spans[:, 1].max().item()) if batch.num_items else 2)
+            if pooled_hidden is not None and pooled_hidden.shape != (batch.num_items, self.config.hidden_size):
+                raise ValueError("pooled_hidden must have one native-width vector per evidence item")
+            if pooled_hidden is not None:
+                device, dtype = pooled_hidden.device, pooled_hidden.dtype
+            sequence_length = 1 if pooled_hidden is not None else max(2, int(batch.item_spans[:, 1].max().item()) if batch.num_items else 2)
             layer_hidden = torch.zeros(batch.num_companies, sequence_length, self.config.hidden_size, device=device, dtype=dtype)
-            if early is not None:
+            if early is not None and pooled_hidden is None:
                 for row in range(batch.num_items):
                     if int(batch.item_modality[row]) == FINANCE:
                         continue
@@ -432,7 +442,7 @@ class SMGAAdapter(nn.Module):
                     layer_hidden[company, start:end] = feature
         if layer_hidden.shape[0] != batch.num_companies:
             raise ValueError("decoder batch rows must follow batch.company_ids exactly")
-        item_states, alignment_loss = self._read_items(layer_hidden, batch, insertion_index)
+        item_states, alignment_loss = self._read_items(layer_hidden, batch, insertion_index, pooled_hidden)
         states, modality_states, evidence_counts, availability = self.hierarchy(
             item_states, batch, use_evidence_time=self.config.use_evidence_time
         )

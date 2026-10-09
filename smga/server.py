@@ -25,6 +25,8 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--config", type=Path, help="alternate experiment TOML, e.g. a dense-neighborhood memory profile")
     parser.add_argument("--dataset", choices=["strict", "interface"])
+    parser.add_argument("--dataset-file", type=Path, help="explicit prepared JSON, including the merged exploratory dataset")
+    parser.add_argument("--experiment-mode", choices=["strict", "exploratory"], default="strict")
     parser.add_argument("--target", help="company ID to probe with its exact neighborhood")
     parser.add_argument("--backbone", default="Qwen2-VL-7B-Instruct")
     args = parser.parse_args()
@@ -34,7 +36,7 @@ def main() -> None:
     config = _read_config(config_path)
     model_config = config.get("model", {})
     processor_config = config.get("processor", {})
-    path = root / "data/prepared" / f"dataset_{args.dataset}.json"
+    path = args.dataset_file.resolve() if args.dataset_file else root / "data/prepared" / f"dataset_{args.dataset}.json"
     raw = json.loads(path.read_text())
     graph = load_graph_json(path, hidden_size=3584)
     metadata = raw["data"]
@@ -52,12 +54,17 @@ def main() -> None:
         print(json.dumps({"stage": "pilot_prepared", "run_dir": str(pilot_dir),
                           "manifest": json.loads((pilot_dir / "pilot_manifest.json").read_text())}), flush=True)
     if args.action == "train":
-        if any(c.get("roster_status") != "listed_before_cutoff" for c in raw["companies"]):
+        exploratory = args.experiment_mode == "exploratory"
+        if exploratory and (metadata.get("mode") != "exploratory" or metadata.get("historical_evaluation") is not False):
+            raise ValueError("exploratory training requires the explicitly exploratory prepared dataset")
+        if not exploratory and any(c.get("roster_status") != "listed_before_cutoff" for c in raw["companies"]):
             raise ValueError("company listing dates need verification before the historical company roster is fixed")
-        if metadata.get("training_allowed") is not True or metadata.get("unverified_records", 0):
+        if not exploratory and (metadata.get("training_allowed") is not True or metadata.get("unverified_records", 0)):
             raise ValueError("formal training requires strictly verified historical inputs; interface dataset is for format tests only")
-        if not graph.train_mask.any() or not graph.val_mask.any() or not graph.test_mask.any():
-            raise ValueError("scored training, validation and test companies are required")
+        if not graph.train_mask.any() or not graph.test_mask.any():
+            raise ValueError("scored training and test companies are required")
+        if exploratory and (graph.val_mask.any() or config.get("training", {}).get("checkpoint_selection") != "final_epoch"):
+            raise ValueError("80/20 exploratory training requires no validation split and final_epoch selection")
         if task == "classification" and set(graph.labels[graph.labels >= 0].tolist()) != {0, 1}:
             raise ValueError("binary risk training requires verified positive events and verified negative outcome coverage")
         if not (graph.item_modality == FINANCE).any():
@@ -76,7 +83,8 @@ def main() -> None:
         max_pixels=(64 if args.action == "pilot" else int(processor_config.get("max_visual_tokens", 256)))*28*28)
     provider = EvidenceProcessor(processor,
         max_sequence_tokens=int(processor_config.get("max_sequence_tokens", 2048)),
-        max_batch_tokens=int(processor_config.get("max_batch_tokens", 65536)))
+        max_batch_tokens=int(processor_config.get("max_batch_tokens", 65536)),
+        chunk_token_budget=processor_config.get("chunk_token_budget"))
     insert_layers = list(model_config.get("insert_layers", [14]))
     cfg = SMGAConfig(financial_fields=metadata["financial_fields"], hidden_size=hf_config.text_config.hidden_size,
                      graph_width=int(model_config.get("graph_width", 128)), relation_rank=int(model_config.get("relation_rank", 8)),
@@ -100,6 +108,7 @@ def main() -> None:
         sub, target_mask = incoming_k_hop_subgraph(probe_graph, [target], cfg.graph_depth, "train")
         inputs = provider(sub)
         report = {"action": args.action, "dataset": args.dataset, "target": graph.company_ids[target],
+                  "dataset_path": str(path), "data_mode": metadata.get("mode"),
                   "processor": provider.last_batch_stats, "label_free_probe": True,
                   "config_path": str(config_path), "processor_budget": processor_config,
                   "target_task": task, "output_dimension": cfg.num_classes,
@@ -167,8 +176,11 @@ def main() -> None:
             batches.append(stats)
             print(json.dumps({"stage": "pilot_batch", **stats}), flush=True)
             return inputs
+    run_dir = Path(training.get("run_dir", root / "runs/qwen-smga"))
+    if not run_dir.is_absolute():
+        run_dir = config_path.parent / run_dir
     result = train_qwen(model, graph, batch_provider, training,
-              pilot_dir or root / "runs/qwen-smga", torch.device("cuda"), model_metadata=metadata)
+              pilot_dir or run_dir, torch.device("cuda"), model_metadata=metadata)
     if pilot_dir:
         from .qwen_engine import load_qwen_adapter_checkpoint
         from .regression import predict, regression_metrics
@@ -181,7 +193,7 @@ def main() -> None:
         torch.cuda.empty_cache()
         restored = QwenSMGA(backbone, SMGAAdapter(cfg), insert_layers, gradient_checkpointing=True).to("cuda")
         restored.set_marker_token_ids(provider.marker_token_ids)
-        load_qwen_adapter_checkpoint(restored, pilot_dir / "best_qwen_adapter.pt", torch.device("cuda"))
+        load_qwen_adapter_checkpoint(restored, pilot_dir / result.get("checkpoint_file", "best_qwen_adapter.pt"), torch.device("cuda"))
         normalized_graph = apply_financial_normalizer(graph, restored.financial_normalizer)
         pred, actual, owners = predict(restored, normalized_graph, provider, "test", 1, cfg.graph_depth,
                                      torch.device("cuda"), restored.target_normalizer)
@@ -200,6 +212,10 @@ def main() -> None:
                   "peak_allocated_gib": result["peak_cuda_memory_bytes"] / 2**30,
                   "gpu": torch.cuda.get_device_name(), "formal_training_started": False,
                   "pilot_contains_current_wikipedia": metadata["pilot_contains_current_wikipedia"]}
+        report.update(checkpoint_selection=result.get("checkpoint_selection"),
+                      checkpoint_file=result.get("checkpoint_file"),
+                      training_alignment_losses_with_pairs=result.get("training_alignment_losses_with_pairs", []),
+                      dataset_path=str(path))
         restored.close()
         (pilot_dir / "pilot_verification.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
         (root / "reports/pilot_latest.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))

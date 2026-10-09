@@ -100,8 +100,15 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
     target_normalizer = fit_target_normalizer(graph)
     graph = apply_financial_normalizer(graph, financial_normalizer)
     rows = targets(graph, "train")
-    if not rows or not targets(graph, "val") or not targets(graph, "test"):
-        raise ValueError("regression requires scored train/validation/test companies")
+    if not rows or not targets(graph, "test"):
+        raise ValueError("regression requires scored training and test companies")
+    selection = training.get("checkpoint_selection", "validation_rmse" if targets(graph, "val") else "final_epoch")
+    if selection not in {"validation_rmse", "final_epoch"}:
+        raise ValueError("checkpoint_selection must be validation_rmse or final_epoch")
+    use_validation = selection == "validation_rmse"
+    if use_validation and not targets(graph, "val"):
+        raise ValueError("validation checkpoint selection requires a validation split")
+    checkpoint_file = "best_qwen_adapter.pt" if use_validation else "final_qwen_adapter.pt"
     model.to(device)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=float(training.get("learning_rate", 1e-4)), weight_decay=float(training.get("weight_decay", .01)))
@@ -143,11 +150,12 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
             torch.nn.utils.clip_grad_norm_(params, 1.)
             optimizer.step()
             optimizer_steps += 1
-        val, _ = evaluate(model, graph, provider, "val", batch_size, depth, device, target_normalizer)
+        val = evaluate(model, graph, provider, "val", batch_size, depth, device, target_normalizer)[0] if use_validation else None
         history.append({"epoch": epoch, "train_normalized_mse_plus_alignment": total / count, "validation": val})
         print(json.dumps({"stage": "regression_epoch", **history[-1]}), flush=True)
-        if val["rmse"] < best:
-            best, best_epoch, stale = val["rmse"], epoch, 0
+        save_selected = val["rmse"] < best if use_validation else epoch == epochs
+        if save_selected:
+            best, best_epoch, stale = (val["rmse"] if val else None), epoch, 0
             config = getattr(model, "smga_config", None) or getattr(getattr(model, "adapter", None), "config", None)
             trainable_names = {n for n, p in model.named_parameters() if p.requires_grad}
             torch.save({"trainable_state_dict": {n: v.detach().cpu() for n, v in model.state_dict().items() if n in trainable_names},
@@ -157,12 +165,14 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
                         "insert_layers": list(getattr(model, "insert_layers", [])), "marker_token_ids": getattr(model, "marker_token_ids", None),
                         "adapter_config": config.__dict__ if config else None,
                         "model_metadata": {**(model_metadata or {}), "backbone_identifier": getattr(model, "backbone_identifier", None),
-                                           "target_task": "regression", "loss": "training-standardized MSE + alignment", "selection_metric": "validation RMSE in original ZChina units"}},
-                       output_dir / "best_qwen_adapter.pt")
-        else:
+                                           "target_task": "regression", "loss": "training-standardized MSE + alignment",
+                                           "checkpoint_selection": selection,
+                                           "selection_metric": "validation RMSE in original ZChina units" if use_validation else "predeclared final epoch; no validation or test-based selection"}},
+                       output_dir / checkpoint_file)
+        elif use_validation:
             stale += 1
-        if stale >= patience: break
-    checkpoint = torch.load(output_dir / "best_qwen_adapter.pt", map_location=device, weights_only=True)
+        if use_validation and stale >= patience: break
+    checkpoint = torch.load(output_dir / checkpoint_file, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["trainable_state_dict"], strict=False)
     model.target_normalizer = target_normalizer
     test, groups = evaluate(model, graph, provider, "test", batch_size, depth, device, target_normalizer)
@@ -175,7 +185,8 @@ def train_qwen_regression(model, graph, provider, training, output_dir: Path, de
         writer = csv.DictWriter(f, fieldnames=["company_id", "split", "target_zchina", "predicted_zchina"])
         writer.writeheader(); writer.writerows(predictions)
     test_actual = actual  # The final prediction split above is test.
-    summary = {"target_task": "regression", "best_epoch": best_epoch, "best_validation_rmse": best,
+    summary = {"target_task": "regression", "best_epoch": best_epoch, "selected_epoch": best_epoch,
+               "best_validation_rmse": best, "checkpoint_selection": selection, "checkpoint_file": checkpoint_file,
                "test": test, "test_by_modality_coverage": groups["by_modality_coverage"], "test_by_relation_coverage": groups["by_relation_coverage"],
                "train_mean_baseline_test": regression_metrics(test_actual, torch.full_like(test_actual, target_normalizer["mean"].item())),
                "elapsed_seconds": time.perf_counter() - started, "trainable_parameters": sum(p.numel() for p in params),

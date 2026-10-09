@@ -8,9 +8,14 @@ from typing import Any, Iterator
 
 import torch
 from torch import nn
+from torch.utils.checkpoint import checkpoint
 
 from .adapter import AdapterOutput, SMGAAdapter, SMGAConfig
 from .data import FINANCE, TEXT, VISION, GraphBatch
+
+
+class _PrefixComplete(Exception):
+    """Internal early return after the frozen decoder prefix."""
 
 
 def validate_marker_tokens(tokenizer: Any, company_marker: str, decision_marker: str) -> tuple[int, int]:
@@ -116,6 +121,7 @@ class QwenSMGA(nn.Module):
         self._active_graph_outputs: list[AdapterOutput] = []
         self._visual_features: torch.Tensor | None = None
         self._input_embeddings: torch.Tensor | None = None
+        self._prefix_capture: dict[str, Any] | None = None
         self.backbone_identifier = getattr(getattr(backbone, "config", None), "_name_or_path", None)
         self.marker_token_ids: tuple[int, int] | None = None
         self._handles = []
@@ -268,6 +274,9 @@ class QwenSMGA(nn.Module):
                     if self._input_embeddings is None:
                         raise RuntimeError("Qwen token embeddings were not captured")
                     self._prepare_early_features(batch, self._current_input_ids, self._current_image_grid_thw)
+            if self._prefix_capture is not None:
+                self._prefix_capture["hidden"] = hidden.detach()
+                raise _PrefixComplete
             result = self.adapter(batch, layer_hidden=hidden, insertion_index=insertion_index)
             positions = batch.company_positions
             if positions is None:
@@ -297,6 +306,10 @@ class QwenSMGA(nn.Module):
             self._current_image_grid_thw = None
 
     def forward(self, graph_batch: GraphBatch, **qwen_inputs: Any) -> dict[str, Any]:
+        if "qwen_chunks" in qwen_inputs:
+            if len(qwen_inputs) != 1:
+                raise ValueError("qwen_chunks cannot be mixed with unbucketed processor inputs")
+            return self._forward_chunks(graph_batch, qwen_inputs["qwen_chunks"])
         if "input_ids" not in qwen_inputs:
             raise ValueError("Qwen processor inputs must include input_ids")
         text_model = self.backbone.model.language_model
@@ -347,6 +360,111 @@ class QwenSMGA(nn.Module):
             result["predictions"] = logits.float().squeeze(-1)
         else:
             result["probabilities"] = torch.softmax(logits.float(), dim=-1)
+        return result
+
+    def _forward_chunks(self, graph_batch: GraphBatch, chunks: list[dict[str, Any]]) -> dict[str, Any]:
+        """Encode independent sequences in buckets, run the complete graph once.
+
+        The frozen prefix ends at the insertion layer. Pooling those native
+        states is exactly the adapter's ordinary span read. Graph write-back
+        then resumes each sequence with its original native mask and RoPE.
+        No neighbors, positive pairs or image rows are sampled here.
+        """
+        if len(self.insert_layers) != 1:
+            raise ValueError("length-bucket execution currently requires one graph insertion")
+        language = self.backbone.model.language_model
+        if getattr(language, "has_sliding_layers", False):
+            raise ValueError("length-bucket execution requires the Qwen2-VL full-attention decoder")
+        if not chunks:
+            raise ValueError("at least one complete sequence bucket is required")
+        company_rows = [row for chunk in chunks for row in chunk["company_rows"]]
+        evidence_rows = [row for chunk in chunks for row in chunk["evidence_rows"]]
+        if sorted(company_rows) != list(range(graph_batch.num_companies)) or sorted(evidence_rows) != list(range(graph_batch.num_items)):
+            raise ValueError("length buckets must cover every company and evidence item exactly once")
+        device = language.layers[0].self_attn.q_proj.weight.device
+        dtype = language.embed_tokens.weight.dtype
+        graph = graph_batch.to(device)
+        early = torch.zeros(graph.num_items, self.adapter.config.hidden_size, device=device, dtype=dtype)
+        early_mask = torch.zeros(graph.num_items, device=device, dtype=torch.bool)
+        pooled = torch.zeros_like(early)
+        banks = []
+        self._checkpoint_batch = None
+        insertion = language.layers[self.insert_layers[0] - 1]
+        for chunk in chunks:
+            local_graph = chunk["graph"].to(device)
+            rows, items = chunk["company_rows"], chunk["evidence_rows"]
+            if local_graph.company_ids != [graph.company_ids[i] for i in rows]:
+                raise ValueError("bucket company order differs from the global graph")
+            if graph.evidence_ids is not None and local_graph.evidence_ids != [graph.evidence_ids[i] for i in items]:
+                raise ValueError("bucket evidence order differs from the global graph")
+            inputs = {key: value.to(device) if isinstance(value, torch.Tensor) else value
+                      for key, value in chunk["inputs"].items()}
+            ids = inputs["input_ids"]
+            validate_sequence_layout(local_graph, ids)
+            if self.marker_token_ids is not None:
+                validate_marker_positions(local_graph, ids, self.marker_token_ids)
+            capture: dict[str, Any] = {}
+
+            def capture_kwargs(_module, _args, kwargs):
+                capture["kwargs"] = dict(kwargs)
+
+            handle = insertion.register_forward_pre_hook(capture_kwargs, with_kwargs=True)
+            self._prefix_capture = capture
+            try:
+                with torch.no_grad(), self._call_context(local_graph, ids):
+                    self._input_embeddings = self.backbone.model.get_input_embeddings()(ids)
+                    self._current_image_grid_thw = inputs.get("image_grid_thw")
+                    try:
+                        self.backbone.model(**inputs, output_hidden_states=False, return_dict=True, use_cache=False)
+                    except _PrefixComplete:
+                        pass
+            finally:
+                handle.remove()
+                self._prefix_capture = None
+                self._input_embeddings = None
+                self._visual_features = None
+            if "hidden" not in capture or "kwargs" not in capture:
+                raise RuntimeError("native decoder prefix did not reach the graph insertion")
+            hidden = capture["hidden"]
+            if local_graph.early_features is not None:
+                early[items] = local_graph.early_features.to(dtype)
+            if local_graph.early_feature_mask is not None:
+                early_mask[items] = local_graph.early_feature_mask
+            for local_row, global_row in enumerate(items):
+                if int(local_graph.item_modality[local_row]) == FINANCE:
+                    continue
+                start, end = map(int, local_graph.item_spans[local_row].tolist())
+                owner = int(local_graph.item_company[local_row])
+                pooled[global_row] = hidden[owner, start:end].mean(0)
+            banks.append((rows, local_graph, hidden, capture["kwargs"]))
+        graph.early_features, graph.early_feature_mask = early, early_mask
+        graph_result = self.adapter(graph, pooled_hidden=pooled, insertion_index=0)
+        decisions = []
+        for rows, local_graph, hidden, kwargs in banks:
+            hidden = self.adapter.write_back(hidden, local_graph.company_positions,
+                                             graph_result.company_states[rows], 0)
+            for native_layer in language.layers[self.insert_layers[0]:]:
+                # Call forward directly: checkpoint once here rather than also
+                # invoking Transformers' checkpoint-aware layer __call__.
+                def run_layer(states, layer=native_layer, layer_kwargs=kwargs):
+                    output = layer.forward(states, **layer_kwargs)
+                    return output[0] if isinstance(output, tuple) else output
+                if self.training and self.gradient_checkpointing and torch.is_grad_enabled():
+                    hidden = checkpoint(run_layer, hidden, use_reentrant=False)
+                else:
+                    hidden = run_layer(hidden)
+            hidden = language.norm(hidden)
+            decisions.append(hidden[torch.arange(len(rows), device=device), local_graph.decision_positions])
+        order = torch.tensor(company_rows, device=device).argsort()
+        decision = torch.cat(decisions)[order]
+        logits = self.classifier(decision.to(self.classifier.weight.dtype))
+        result = {"logits": logits, "alignment_loss": graph_result.alignment_loss,
+                  "graph_outputs": [graph_result], "backbone_identifier": self.backbone_identifier}
+        if self.adapter.config.prediction_task == "regression":
+            result["predictions"] = logits.float().squeeze(-1)
+        else:
+            result["probabilities"] = torch.softmax(logits.float(), dim=-1)
+        self._active_graph_outputs = [graph_result]
         return result
 
     def train(self, mode: bool = True) -> "QwenSMGA":

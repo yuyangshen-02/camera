@@ -8,6 +8,7 @@ import torch
 from PIL import Image
 
 from .data import FINANCE, TEXT, VISION, GraphBatch
+from .batching import chunk_inputs
 from .qwen import validate_marker_tokens, validate_sequence_layout, validate_marker_positions
 
 
@@ -24,7 +25,8 @@ class EvidenceProcessor:
     samples neighbors, truncates processor output, or reads outcome labels.
     """
 
-    def __init__(self, processor: Any, max_sequence_tokens: int = 2048, max_batch_tokens: int = 65536):
+    def __init__(self, processor: Any, max_sequence_tokens: int = 2048, max_batch_tokens: int = 65536,
+                 chunk_token_budget: int | None = None):
         self.processor = processor
         self.tokenizer = processor.tokenizer
         self.tokenizer.padding_side = "right"
@@ -32,8 +34,9 @@ class EvidenceProcessor:
         self.evidence_token_ids = validate_marker_tokens(self.tokenizer, EVIDENCE_BEGIN, EVIDENCE_END)
         self.max_sequence_tokens = max_sequence_tokens
         self.max_batch_tokens = max_batch_tokens
+        self.chunk_token_budget = chunk_token_budget
 
-    def __call__(self, batch: GraphBatch) -> dict[str, torch.Tensor]:
+    def __call__(self, batch: GraphBatch) -> dict[str, Any]:
         if batch.evidence_content is None or batch.evidence_ids is None:
             raise ValueError("prepared data must retain evidence IDs and raw payloads")
         texts, images = [], []
@@ -90,8 +93,6 @@ class EvidenceProcessor:
         if max(lengths) > self.max_sequence_tokens:
             raise ValueError(f"sequence budget exceeded: max={max(lengths)}, budget={self.max_sequence_tokens}; reduce fixed evidence budgets during preparation")
         padded_tokens = int(inputs["input_ids"].numel())
-        if padded_tokens > self.max_batch_tokens:
-            raise ValueError(f"exact neighborhood exceeds token budget: companies={batch.num_companies}, padded_tokens={padded_tokens}, budget={self.max_batch_tokens}; reduce target batch or use a documented alternative batching strategy")
         company_id, decision_id = self.marker_token_ids
         image_pad = self.tokenizer.convert_tokens_to_ids("<|image_pad|>")
         begin_id, end_id = self.evidence_token_ids
@@ -130,7 +131,16 @@ class EvidenceProcessor:
         batch.decision_positions = decision_positions
         validate_sequence_layout(batch, inputs["input_ids"])
         validate_marker_positions(batch, inputs["input_ids"], self.marker_token_ids)
+        chunks = None
+        if self.chunk_token_budget is not None and padded_tokens > self.chunk_token_budget:
+            chunks = chunk_inputs(batch, dict(inputs), lengths, self.chunk_token_budget)
+        processed_tokens = sum(int(c["inputs"]["input_ids"].numel()) for c in chunks) if chunks else padded_tokens
+        if processed_tokens > self.max_batch_tokens:
+            raise ValueError(f"exact neighborhood exceeds token budget: companies={batch.num_companies}, padded_tokens={processed_tokens}, budget={self.max_batch_tokens}")
         self.last_batch_stats = {"companies": batch.num_companies, "evidence": batch.num_items,
                                  "images": len(image_rows), "sequence_lengths": lengths,
-                                 "padded_tokens": padded_tokens}
+                                 "padded_tokens": processed_tokens, "unbucketed_padded_tokens": padded_tokens,
+                                 "chunk_count": len(chunks) if chunks else 1}
+        if chunks:
+            return {"qwen_chunks": chunks}
         return dict(inputs)
