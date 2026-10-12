@@ -1,5 +1,12 @@
 # SMGA corporate-risk implementation
 
+Final fixed-budget baseline reproduction for ZChina, Z″, audit risk and
+comprehensive financial risk is documented in
+[camera_ready/baselines](camera_ready/baselines/README.md). It provides the
+15-epoch neural comparison, classical baselines, formula audits, independent
+checkpoint retests and unified table generation; data and weights are supplied
+separately.
+
 This is a separate Python package for the SMGA method in Section 4 of the manuscript `Multimodal_Graph_Adaptation_for_Corporate_Risk.pdf`. The manuscript, data, downloaded Qwen weights and experiment outputs are kept outside version control. The graph adapter and synthetic training loop run without Qwen; `smga.qwen.QwenSMGA` adds a frozen Qwen2-VL decoder bridge when the optional Transformers dependency is installed.
 
 ## Install and run

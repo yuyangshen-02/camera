@@ -1,0 +1,159 @@
+{
+  "version": "risk-classification-v1-20261011",
+  "tasks": [
+    "audit",
+    "financial_risk"
+  ],
+  "neural_epochs": 15,
+  "seeds": [
+    17,
+    23,
+    42
+  ],
+  "lr_seeds": [
+    17
+  ],
+  "positive_class": 1,
+  "decision_threshold": 0.5,
+  "class_weighting": "training-only balanced, same weights as supplied definitions",
+  "normalization_scope": "all 4135 inherited train companies",
+  "models": {
+    "gatv2": {
+      "epochs": 15,
+      "optimizer": "AdamW",
+      "learning_rate": 0.001,
+      "weight_decay": 0.0001,
+      "hidden": 128,
+      "graph_layers": 2,
+      "dropout": 0.3,
+      "gat_heads": 4,
+      "feature_projection": "7258 -> hidden; LayerNorm/ReLU/dropout",
+      "layer_postprocess": "LayerNorm/ReLU/dropout after each graph layer",
+      "head": "two-class logits, risk class 1",
+      "loss": "train-only class-weighted categorical cross-entropy",
+      "batch": "one full graph per update",
+      "updates_per_epoch": 1,
+      "max_grad_norm": 1.0,
+      "precision": "float32, TF32 disabled",
+      "test_evaluation": "once after fixed final checkpoint; independent checkpoint retest",
+      "early_stopping": false
+    },
+    "rgcn": {
+      "epochs": 15,
+      "optimizer": "AdamW",
+      "learning_rate": 0.001,
+      "weight_decay": 0.0001,
+      "hidden": 128,
+      "graph_layers": 2,
+      "dropout": 0.3,
+      "gat_heads": 4,
+      "feature_projection": "7258 -> hidden; LayerNorm/ReLU/dropout",
+      "layer_postprocess": "LayerNorm/ReLU/dropout after each graph layer",
+      "head": "two-class logits, risk class 1",
+      "loss": "train-only class-weighted categorical cross-entropy",
+      "batch": "one full graph per update",
+      "updates_per_epoch": 1,
+      "max_grad_norm": 1.0,
+      "precision": "float32, TF32 disabled",
+      "test_evaluation": "once after fixed final checkpoint; independent checkpoint retest",
+      "early_stopping": false
+    },
+    "graph4mm_risk": {
+      "epochs": 15,
+      "optimizer": "AdamW",
+      "learning_rate": 0.001,
+      "weight_decay": 0.0001,
+      "hidden": 128,
+      "heads": 4,
+      "dropout": 0.3,
+      "alpha": 0.1,
+      "diffusion_steps": 4,
+      "query_tokens_per_node": 2,
+      "qformer_layers": 2,
+      "compute_chunk_size": 256,
+      "updates_per_epoch": 1,
+      "batch": "one full graph per update; chunks split computation, not supervision",
+      "loss": "train-only class-weighted categorical cross-entropy",
+      "max_grad_norm": 1.0,
+      "precision": "float32; TF32 disabled",
+      "early_stopping": false,
+      "test_evaluation": "once after fixed final checkpoint; independent checkpoint retest",
+      "head": "two-class logits, risk class 1"
+    },
+    "ktgnn_risk": {
+      "epochs": 15,
+      "optimizer": "AdamW",
+      "learning_rate": 0.001,
+      "weight_decay": 0.0001,
+      "hidden": 128,
+      "dropout": 0.3,
+      "completion_steps": 4,
+      "message_layers": 2,
+      "updates_per_epoch": 1,
+      "batch": "one full graph per update",
+      "max_grad_norm": 1.0,
+      "precision": "float32; TF32 disabled",
+      "loss": "mean of source/target/generated weighted cross-entropy + categorical KL + distribution consistency",
+      "kl_weight": 1.0,
+      "consistency_weight": 1.0,
+      "early_stopping": false,
+      "test_evaluation": "once after fixed final checkpoint; independent checkpoint retest",
+      "head": "two-class logits, risk class 1"
+    },
+    "thgnn_risk": {
+      "epochs": 15,
+      "hidden": 64,
+      "dropout": 0.5,
+      "local_gin_layers_including_input": 2,
+      "global_message_layers": 2,
+      "investment_neighborhood_hops": 2,
+      "optimizer": "AdamW",
+      "learning_rate": 0.003,
+      "weight_decay": 0.005,
+      "contrastive_weight": 0.01,
+      "contrastive_temperature": 0.07,
+      "max_grad_norm": 1.0,
+      "batch": "one full graph per update",
+      "updates_per_epoch": 1,
+      "precision": "float32, TF32 disabled",
+      "loss": "train-only weighted cross-entropy + .01 * symmetric tribe contrastive loss",
+      "early_stopping": false,
+      "test_evaluation": "once after fixed final checkpoint; independent checkpoint retest",
+      "head": "two-class logits, risk class 1"
+    }
+  },
+  "expected_cache_sha256": {
+    "finance": "422e31204219b96ee2fde8a6401988cb704dd2ea53c3c8f6267263ecf761cec1",
+    "fused": "1a6d9bbd2c1f6a6e722d5356bf554333f6a2d5415b574d8b6e6677aae4c24af6",
+    "frozen": "986be2bfb27448f253312d25356882014125f30dedd44ba20642a601d3f4a5e9",
+    "old_dataset": "4875ba4db6630ca41ca237a1dca62e51e8d770227c5337f7d5a512908d3bcbde",
+    "tribe": "1a0c0371334f55fc9ad126e4113e40680f75a9d8bf83bb6e637c1585a52aa14c"
+  },
+  "export_scope": "checkpoints_and_aggregate_summaries_only",
+  "original_server_files_must_be_preserved": true,
+  "tree_parameters": {
+    "lr": {
+      "C": 1.0,
+      "solver": "lbfgs",
+      "max_iter": 2000,
+      "tol": 1e-05
+    },
+    "rf": {
+      "n_estimators": 500,
+      "max_depth": null,
+      "min_samples_leaf": 2,
+      "max_features": "sqrt"
+    },
+    "xgb": {
+      "n_estimators": 500,
+      "max_depth": 4,
+      "learning_rate": 0.05,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "reg_lambda": 1.0,
+      "tree_method": "hist",
+      "objective": "binary:logistic",
+      "device": "cpu"
+    }
+  }
+}
