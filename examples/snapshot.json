@@ -1,0 +1,726 @@
+{
+  "financial_fields": [
+    "synthetic_ratio_01",
+    "synthetic_ratio_02",
+    "synthetic_ratio_03",
+    "synthetic_ratio_04",
+    "synthetic_ratio_05",
+    "synthetic_ratio_06",
+    "synthetic_ratio_07",
+    "synthetic_ratio_08",
+    "synthetic_ratio_09",
+    "synthetic_ratio_10"
+  ],
+  "companies": [
+    {
+      "id": "FICT-01",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-01-fin",
+          "source_id": "fixture-fin-FICT-01",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 0.143,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-01-news",
+          "source_id": "fixture-news-FICT-01",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-01 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-02",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-02-fin",
+          "source_id": "fixture-fin-FICT-02",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 0.286,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-02-news",
+          "source_id": "fixture-news-FICT-02",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-02 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-03",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-03-fin",
+          "source_id": "fixture-fin-FICT-03",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 0.429,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-03-news",
+          "source_id": "fixture-news-FICT-03",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-03 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-04",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-04-fin",
+          "source_id": "fixture-fin-FICT-04",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 0.571,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-04-news",
+          "source_id": "fixture-news-FICT-04",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-04 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-05",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-05-fin",
+          "source_id": "fixture-fin-FICT-05",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 0.714,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-05-news",
+          "source_id": "fixture-news-FICT-05",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-05 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-06",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-06-fin",
+          "source_id": "fixture-fin-FICT-06",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 0.857,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-06-news",
+          "source_id": "fixture-news-FICT-06",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-06 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-07",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-07-fin",
+          "source_id": "fixture-fin-FICT-07",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.0,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-07-news",
+          "source_id": "fixture-news-FICT-07",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-07 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-08",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-08-fin",
+          "source_id": "fixture-fin-FICT-08",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.143,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-08-news",
+          "source_id": "fixture-news-FICT-08",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-08 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-09",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-09-fin",
+          "source_id": "fixture-fin-FICT-09",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.286,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-09-news",
+          "source_id": "fixture-news-FICT-09",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-09 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-10",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-10-fin",
+          "source_id": "fixture-fin-FICT-10",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.429,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-10-news",
+          "source_id": "fixture-news-FICT-10",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-10 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-11",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-11-fin",
+          "source_id": "fixture-fin-FICT-11",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.571,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-11-news",
+          "source_id": "fixture-news-FICT-11",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-11 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-12",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-12-fin",
+          "source_id": "fixture-fin-FICT-12",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.714,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-12-news",
+          "source_id": "fixture-news-FICT-12",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-12 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-13",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-13-fin",
+          "source_id": "fixture-fin-FICT-13",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 1.857,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-13-news",
+          "source_id": "fixture-news-FICT-13",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-13 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-14",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-14-fin",
+          "source_id": "fixture-fin-FICT-14",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.0,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-14-news",
+          "source_id": "fixture-news-FICT-14",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-14 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-15",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-15-fin",
+          "source_id": "fixture-fin-FICT-15",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.143,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-15-news",
+          "source_id": "fixture-news-FICT-15",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-15 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-16",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-16-fin",
+          "source_id": "fixture-fin-FICT-16",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.286,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-16-news",
+          "source_id": "fixture-news-FICT-16",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-16 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-17",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-17-fin",
+          "source_id": "fixture-fin-FICT-17",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.429,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-17-news",
+          "source_id": "fixture-news-FICT-17",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-17 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-18",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-18-fin",
+          "source_id": "fixture-fin-FICT-18",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.571,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-18-news",
+          "source_id": "fixture-news-FICT-18",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-18 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-19",
+      "outcome": {
+        "year": 2025,
+        "label": 1,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-19-fin",
+          "source_id": "fixture-fin-FICT-19",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.714,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-19-news",
+          "source_id": "fixture-news-FICT-19",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-19 updated its production schedule."
+        }
+      ]
+    },
+    {
+      "id": "FICT-20",
+      "outcome": {
+        "year": 2025,
+        "label": 0,
+        "complete": true
+      },
+      "evidence": [
+        {
+          "id": "FICT-20-fin",
+          "source_id": "fixture-fin-FICT-20",
+          "modality": "finance",
+          "available_at": "2024-01-20T12:00:00+08:00",
+          "values": {
+            "synthetic_ratio_01": 2.857,
+            "synthetic_ratio_02": null,
+            "synthetic_ratio_03": 0.5,
+            "synthetic_ratio_04": 0.1,
+            "synthetic_ratio_05": 0.1,
+            "synthetic_ratio_06": 0.1,
+            "synthetic_ratio_07": 0.1,
+            "synthetic_ratio_08": 0.1,
+            "synthetic_ratio_09": 0.1,
+            "synthetic_ratio_10": 0.1
+          }
+        },
+        {
+          "id": "FICT-20-news",
+          "source_id": "fixture-news-FICT-20",
+          "modality": "text",
+          "available_at": "2024-06-12T12:00:00+08:00",
+          "text": "Fictional company FICT-20 updated its production schedule."
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "type": "competition",
+      "source": "FICT-01",
+      "target": "FICT-02",
+      "source_id": "fixture-relation-01",
+      "similarity": 0.5,
+      "available_at": "2024-09-01T12:00:00+08:00"
+    }
+  ]
+}

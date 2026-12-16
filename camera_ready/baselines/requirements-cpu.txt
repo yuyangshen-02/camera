@@ -1,9 +1,0 @@
-# Recorded Linux CPU environment for the final traditional baselines.
-numpy==2.4.6
-scikit-learn==1.9.1
-joblib==1.6.0
-xgboost-cpu==3.2.0
-threadpoolctl>=3.6,<4
-Pillow>=12,<13
-# SMGA's ZChina financial pipeline also needs Torch; the recorded CPU build is
-# torch 2.14.1+cpu. Install that build separately when reconstructing old features.

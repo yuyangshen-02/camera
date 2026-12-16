@@ -1,4 +1,0 @@
-# Install the recorded torch 2.8.0+cu128 build separately, then these dependencies.
-torch-geometric==2.7.0
-numpy==2.4.6
-Pillow>=12,<13
